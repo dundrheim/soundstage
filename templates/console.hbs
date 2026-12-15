@@ -99,6 +99,18 @@
                 </label>
                 <button type="button" class="ss-btn ss-btn-small" data-action="groupCreate"><i class="fa-solid fa-plus" aria-hidden="true"></i> {{localize "SOUNDSTAGE.AddGroup"}}</button>
               </div>
+              {{#if buttonGroups.length}}
+              <div class="ss-group-manager" data-group-manager>
+                <span class="ss-edit-label">{{localize "SOUNDSTAGE.ManageGroups"}}</span>
+                {{#each buttonGroups}}
+                <span class="ss-group-row" data-group-id="{{id}}">
+                  <input type="text" class="ss-search ss-search-compact" data-ss-group-rename-input data-group-id="{{id}}" value="{{name}}" maxlength="40" aria-label="{{localize "SOUNDSTAGE.GroupName"}}">
+                  <button type="button" class="ss-icon-btn" data-action="groupRename" data-group-id="{{id}}" title="{{localize "SOUNDSTAGE.RenameGroup"}}" aria-label="{{localize "SOUNDSTAGE.RenameGroup"}}"><i class="fa-solid fa-check" aria-hidden="true"></i></button>
+                  <button type="button" class="ss-icon-btn ss-btn-danger" data-action="groupDelete" data-group-id="{{id}}" title="{{localize "SOUNDSTAGE.DeleteGroup"}}" aria-label="{{localize "SOUNDSTAGE.DeleteGroup"}}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+                </span>
+                {{/each}}
+              </div>
+              {{/if}}
               {{/if}}
               {{#if showInspector}}
               <section class="ss-inspector" data-inspector>
@@ -120,7 +132,13 @@
                   </label>
                   <label class="ss-field">
                     <span>{{localize "SOUNDSTAGE.ButtonImage"}}</span>
-                    <input type="text" class="ss-search ss-search-compact" data-ss-inspector-image value="{{selectedButton.image}}" maxlength="500" placeholder="{{localize "SOUNDSTAGE.ImagePlaceholder"}}">
+                    <span class="ss-image-field">
+                      <input type="text" class="ss-search ss-search-compact" data-ss-inspector-image value="{{selectedButton.image}}" maxlength="500" placeholder="{{localize "SOUNDSTAGE.ImagePlaceholder"}}">
+                      <label class="ss-btn ss-btn-small ss-upload-label" title="{{localize "SOUNDSTAGE.UploadImage"}}">
+                        <i class="fa-solid fa-image" aria-hidden="true"></i> {{localize "SOUNDSTAGE.UploadImage"}}
+                        <input type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/avif" data-ss-inspector-image-upload hidden>
+                      </label>
+                    </span>
                   </label>
                   <label class="ss-field">
                     <span>{{localize "SOUNDSTAGE.ButtonColor"}}</span>

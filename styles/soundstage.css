@@ -711,6 +711,35 @@
 
 .ss-edit-label { font-weight: 650; color: var(--ss-text); }
 
+.ss-group-manager {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1 1 100%;
+  padding-top: 5px;
+  border-top: 1px dashed var(--ss-line);
+}
+
+.ss-group-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.ss-group-row .ss-search-compact { width: 108px; }
+
+.ss-image-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ss-upload-label {
+  cursor: pointer;
+  white-space: nowrap;
+}
+
 .ss-field {
   display: inline-flex;
   align-items: center;

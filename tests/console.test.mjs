@@ -342,6 +342,48 @@ test("reorder drop, move, delete and group creation persist through ImportManage
   assert.equal(app._selectedButtonId, null);
 });
 
+test("group rename/delete and image upload require Live edit unlock and call ImportManager", async () => {
+  globalThis.game.user = { id: "gm1", isGM: true };
+  const soundstage = richSoundstage();
+  const calls = {
+    renameGroup: [], deleteGroup: [], uploadButtonImage: []
+  };
+  soundstage.importManager = {
+    ...soundstage.importManager,
+    renameGroup: async (...args) => { calls.renameGroup.push(args); return { success: true, group: { id: args[1], name: args[2] } }; },
+    deleteGroup: async (...args) => { calls.deleteGroup.push(args); return { success: true }; },
+    uploadButtonImage: async (id, file) => { calls.uploadButtonImage.push([id, file.name]); return { success: true, imagePath: "worlds/w/soundstage/icon.png" }; }
+  };
+  const app = new ConsoleUI(soundstage);
+  await app.initialize();
+  app._selectedButtonId = "b1";
+  app.element = {
+    querySelector: (selector) => (selector.includes("rename-input") ? { value: "Renamed" } : null),
+    querySelectorAll: () => []
+  };
+
+  await app._onGroupRename({}, "g1");
+  await app._onGroupDelete({}, "g1");
+  const imageResult = await app._onSfxImageUpload({}, { files: [{ name: "icon.png", type: "image/png" }], value: "x" });
+  assert.equal(calls.renameGroup.length, 0);
+  assert.equal(calls.deleteGroup.length, 0);
+  assert.equal(imageResult.success, false, "locked edit must not upload");
+
+  app._editUnlocked = true;
+  await app._onGroupRename({}, "g1");
+  await app._onGroupDelete({}, "g1");
+  const uploaded = await app._onSfxImageUpload({}, { files: [{ name: "icon.png", type: "image/png" }], value: "x" });
+  assert.deepEqual(calls.renameGroup[0], ["default", "g1", "Renamed"]);
+  assert.deepEqual(calls.deleteGroup[0], ["default", "g1"]);
+  assert.deepEqual(calls.uploadButtonImage, [["b1", "icon.png"]]);
+  assert.equal(uploaded.success, true);
+
+  app._buttonGroupFilter = "g1";
+  app._editUnlocked = true;
+  await app._onGroupDelete({}, "g1");
+  assert.equal(app._buttonGroupFilter, "");
+});
+
 test("_prepareContext exposes library assets and soundboard buttons with playing state", async () => {
   globalThis.game.user = { id: "gm1", isGM: true };
   const app = new ConsoleUI({

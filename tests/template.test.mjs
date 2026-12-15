@@ -113,6 +113,10 @@ test("console.hbs renders SFX inspector, personalization, favorites and filters 
   assert.ok(html.includes("data-action=\"sfxFavorite\""));
   assert.ok(html.includes("data-action=\"sfxMove\""));
   assert.ok(html.includes("data-action=\"groupCreate\""));
+  assert.ok(html.includes("data-action=\"groupRename\""));
+  assert.ok(html.includes("data-action=\"groupDelete\""));
+  assert.ok(html.includes("data-ss-group-rename-input"));
+  assert.ok(html.includes("data-ss-inspector-image-upload"));
   assert.ok(html.includes("data-ss-button-search"));
   assert.ok(html.includes("data-ss-group-filter"));
   assert.ok(html.includes("draggable=\"true\""));

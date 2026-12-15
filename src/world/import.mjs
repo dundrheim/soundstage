@@ -351,9 +351,8 @@ export class ImportManager {
     }
     if (presentation.image != null && presentation.image !== "") {
       const image = String(presentation.image).trim();
-      if (image.length > 500 || /^\s*(javascript|data):/i.test(image)) {
-        return { success: false, error: "Invalid image" };
-      }
+      const validImage = this._isValidImageReference(image);
+      if (!validImage) return { success: false, error: "Invalid image" };
       presentation.image = image;
     } else {
       presentation.image = null;
@@ -371,6 +370,60 @@ export class ImportManager {
     await this._saveCatalog();
     this.library.rebuildIndexes();
     return { success: true, button: next };
+  }
+
+  /**
+   * Custom button images accept an uploaded file path, a local server path, or an http(s) URL.
+   * Scheme-based values other than http(s) (e.g. javascript:, data:) are rejected (R-10/R-26).
+   * @param {string} image
+   * @returns {boolean}
+   * @private
+   */
+  _isValidImageReference(image) {
+    if (typeof image !== "string") return false;
+    if (!image || image.length > 500) return false;
+    if (/[\u0000-\u001f]/.test(image)) return false;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(image)) {
+      return /^https?:\/\//i.test(image);
+    }
+    if (image.startsWith("//")) return false;
+    return true;
+  }
+
+  /**
+   * Upload a custom image for a button and persist its path in the button presentation.
+   * @param {string} buttonId
+   * @param {File} file
+   * @returns {Promise<{success: boolean, imagePath?: string, button?: Object, error?: string}>}
+   */
+  async uploadButtonImage(buttonId, file) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const button = this.worldStore.getCatalog().sfxButtons?.[buttonId];
+    if (!button) return { success: false, error: "Button not found" };
+    if (!file || typeof file !== "object" || !file.name) {
+      return { success: false, error: "Invalid image" };
+    }
+    const isImage = String(file.type || "").startsWith("image/")
+      || /\.(png|jpe?g|gif|webp|svg|avif)$/i.test(file.name);
+    if (!isImage) return { success: false, error: "Invalid image" };
+
+    try {
+      const uploadPath = `worlds/${game.world?.id ?? "world"}/soundstage`;
+      const picker = foundry.applications.apps.FilePicker.implementation;
+      await this._ensureDirectory(picker, uploadPath);
+      const uploadResult = await picker.upload("data", uploadPath, file);
+      if (!uploadResult?.path) return { success: false, error: "Upload failed" };
+      if (!this._isValidImageReference(uploadResult.path)) {
+        return { success: false, error: "Invalid image" };
+      }
+      const updated = await this.updateButton(buttonId, {
+        presentation: { image: uploadResult.path }
+      });
+      if (!updated.success) return updated;
+      return { success: true, imagePath: uploadResult.path, button: updated.button };
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
   }
 
   /**
@@ -482,7 +535,10 @@ export class ImportManager {
   async createGroup(boardId, name) {
     if (!game.user?.isGM) return { success: false, error: "Permission denied" };
     const catalog = this.worldStore.getCatalog();
-    const board = catalog.soundboards?.[boardId];
+    let board = catalog.soundboards?.[boardId];
+    if (!board && boardId === "default") {
+      board = { id: "default", name: "Default", buttonIds: [], groups: {} };
+    }
     if (!board) return { success: false, error: "Board not found" };
     const normalized = this._normalizeBoard(board);
     const label = String(name ?? "").trim();
@@ -496,6 +552,32 @@ export class ImportManager {
     await this._saveCatalog();
     this.library.rebuildIndexes();
     return { success: true, boardId, groupId, group: normalized.groups[groupId] };
+  }
+
+  /**
+   * Rename an organization group without touching its buttons or files.
+   * @param {string} boardId
+   * @param {string} groupId
+   * @param {string} name
+   */
+  async renameGroup(boardId, groupId, name) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const board = catalog.soundboards?.[boardId];
+    if (!board) return { success: false, error: "Board not found" };
+    const normalized = this._normalizeBoard(board);
+    const group = normalized.groups[groupId];
+    if (!group) return { success: false, error: "Group not found" };
+    const label = String(name ?? "").trim();
+    if (!label || label.length > 40) return { success: false, error: "Invalid group" };
+    const duplicate = Object.values(normalized.groups)
+      .some((g) => g.id !== groupId && g.name.toLowerCase() === label.toLowerCase());
+    if (duplicate) return { success: false, error: "Group already exists" };
+    group.name = label;
+    catalog.soundboards[boardId] = normalized;
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, boardId, groupId, group };
   }
 
   /**

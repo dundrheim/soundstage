@@ -225,6 +225,80 @@ test("removeButton removes only the logical button; removeAsset blocks reference
   assert.equal(uploaded.length, uploadsBefore, "no physical file deletion");
 });
 
+test("custom images accept upload, local path and http(s) URL while rejecting unsafe schemes", async () => {
+  const { importer, store, uploaded } = await setup();
+  const [imported] = await importer.importFiles([{ name: "hit.ogg", size: 5, type: "audio/ogg" }]);
+  const added = await importer.addAssetToSoundboard(imported.assetId);
+  const buttonId = added.buttonId;
+
+  // Local server path.
+  let result = await importer.updateButton(buttonId, { presentation: { image: "assets/icons/hit.png" } });
+  assert.equal(result.success, true);
+  assert.equal(store.getCatalog().sfxButtons[buttonId].presentation.image, "assets/icons/hit.png");
+
+  // Direct http(s) URL.
+  result = await importer.updateButton(buttonId, { presentation: { image: "https://example.invalid/hit.png" } });
+  assert.equal(result.success, true);
+  assert.equal(store.getCatalog().sfxButtons[buttonId].presentation.image, "https://example.invalid/hit.png");
+
+  // Unsafe schemes remain rejected.
+  for (const bad of ["javascript:alert(1)", "data:image/png;base64,AAAA", "ftp://host/x.png", "//host/x.png"]) {
+    const rejected = await importer.updateButton(buttonId, { presentation: { image: bad } });
+    assert.equal(rejected.success, false, `must reject ${bad}`);
+    assert.equal(rejected.error, "Invalid image");
+  }
+
+  // Upload stores the returned path and keeps the asset untouched.
+  const uploadsBefore = uploaded.length;
+  const upload = await importer.uploadButtonImage(buttonId, { name: "icon.png", type: "image/png", size: 12 });
+  assert.equal(upload.success, true);
+  assert.ok(upload.imagePath.startsWith("worlds/test-world/soundstage/"));
+  assert.equal(uploaded.length, uploadsBefore + 1);
+  assert.equal(store.getCatalog().sfxButtons[buttonId].presentation.image, upload.imagePath);
+
+  const notImage = await importer.uploadButtonImage(buttonId, { name: "sound.ogg", type: "audio/ogg" });
+  assert.equal(notImage.success, false);
+  assert.equal(notImage.error, "Invalid image");
+
+  globalThis.game.user = { id: "player1", isGM: false };
+  const denied = await importer.uploadButtonImage(buttonId, { name: "icon.png", type: "image/png" });
+  assert.equal(denied.error, "Permission denied");
+});
+
+test("groups can be renamed and deleted without deleting buttons or files", async () => {
+  const { importer, store } = await setup();
+  const [imported] = await importer.importFiles([{ name: "hit.ogg", size: 5, type: "audio/ogg" }]);
+  const groupA = await importer.createGroup("default", "Combat");
+  const groupB = await importer.createGroup("default", "Boss");
+  await importer.createGroup("default", "Boss");
+  const added = await importer.addAssetToSoundboard(imported.assetId, { groupId: groupA.groupId });
+
+  const renamed = await importer.renameGroup("default", groupA.groupId, "Encounter");
+  assert.equal(renamed.success, true);
+  assert.equal(store.getCatalog().soundboards.default.groups[groupA.groupId].name, "Encounter");
+  assert.equal(store.getCatalog().sfxButtons[added.buttonId].groupId, groupA.groupId);
+
+  const duplicate = await importer.renameGroup("default", groupA.groupId, "Boss");
+  assert.equal(duplicate.success, false);
+  assert.equal(duplicate.error, "Group already exists");
+
+  const invalid = await importer.renameGroup("default", groupA.groupId, "   ");
+  assert.equal(invalid.success, false);
+
+  const removed = await importer.deleteGroup("default", groupA.groupId);
+  assert.equal(removed.success, true);
+  const catalog = store.getCatalog();
+  assert.equal(catalog.soundboards.default.groups[groupA.groupId], undefined);
+  assert.ok(catalog.soundboards.default.groups[groupB.groupId]);
+  assert.ok(catalog.sfxButtons[added.buttonId], "button must stay after group deletion");
+  assert.equal(catalog.sfxButtons[added.buttonId].groupId, null, "button becomes ungrouped");
+  assert.ok(catalog.assets[imported.assetId], "asset/file reference stays intact");
+
+  globalThis.game.user = { id: "player1", isGM: false };
+  assert.equal((await importer.renameGroup("default", groupB.groupId, "Nope")).error, "Permission denied");
+  assert.equal((await importer.deleteGroup("default", groupB.groupId)).error, "Permission denied");
+});
+
 test("catalog mutations require GM permission", async () => {
   const { importer, store } = await setup();
   const [imported] = await importer.importFiles([{ name: "hit.ogg", size: 5, type: "audio/ogg" }]);

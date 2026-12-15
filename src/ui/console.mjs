@@ -88,6 +88,8 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       sfxMove: function (event, target) { return this._onSfxMove(event, target.dataset.buttonId, target.dataset.direction); },
       sfxFavoriteFilter: function (event) { return this._onSfxFavoriteFilter(event); },
       groupCreate: function (event) { return this._onGroupCreate(event); },
+      groupRename: function (event, target) { return this._onGroupRename(event, target.dataset.groupId); },
+      groupDelete: function (event, target) { return this._onGroupDelete(event, target.dataset.groupId); },
       assetFavorite: function (event, target) { return this._onAssetFavorite(event, target.dataset.assetId); },
       assetFavoritesFilter: function (event) { return this._onAssetFavoritesFilter(event); },
       assetDelete: function (event, target) { return this._onAssetDelete(event, target.dataset.assetId); },
@@ -653,6 +655,12 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       });
     });
 
+    this.element.querySelectorAll('[data-ss-inspector-image-upload]').forEach((input) => {
+      input.addEventListener('change', (event) => {
+        this._onSfxImageUpload(event, input);
+      });
+    });
+
     this.element.querySelectorAll('[data-action="librarySearch"]').forEach((input) => {
       input.addEventListener('change', () => {
         this._searchQuery = input.value ?? '';
@@ -948,6 +956,45 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
     else this._notify('info', 'SOUNDSTAGE.GroupCreated', result.group?.name ?? name);
     if (this.rendered) this.render();
+  }
+
+  async _onGroupRename(event, groupId) {
+    if (!this._canEdit() || !groupId || !this.element) return { success: false, error: 'Permission denied' };
+    const input = this.element.querySelector(`[data-ss-group-rename-input][data-group-id="${groupId}"]`);
+    const name = input?.value ?? '';
+    const result = await this.soundstage.importManager.renameGroup(this._currentBoardId(), groupId, name);
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+    else this._notify('info', 'SOUNDSTAGE.GroupRenamed', result.group?.name ?? name);
+    if (this.rendered) this.render();
+    return result;
+  }
+
+  async _onGroupDelete(event, groupId) {
+    if (!this._canEdit() || !groupId) return { success: false, error: 'Permission denied' };
+    const result = await this.soundstage.importManager.deleteGroup(this._currentBoardId(), groupId);
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.DeleteFailed', result?.error ?? '');
+    else this._notify('info', 'SOUNDSTAGE.GroupDeleted');
+    if (this._buttonGroupFilter === groupId) this._buttonGroupFilter = '';
+    if (this.rendered) this.render();
+    return result;
+  }
+
+  async _onSfxImageUpload(event, input) {
+    if (!this._canEdit() || !this._selectedButtonId) return { success: false, error: 'Permission denied' };
+    const file = Array.from(input?.files ?? [])[0];
+    if (!file) return { success: false, error: 'No file' };
+    try {
+      const result = await this.soundstage.importManager.uploadButtonImage(this._selectedButtonId, file);
+      if (!result?.success) this._notify('warn', 'SOUNDSTAGE.ImageUploadFailed', result?.error ?? '');
+      else this._notify('info', 'SOUNDSTAGE.ImageUploaded');
+      if (this.rendered) this.render();
+      return result;
+    } catch (error) {
+      this._notify('error', 'SOUNDSTAGE.ImageUploadFailed', error.message);
+      return { success: false, error: error.message };
+    } finally {
+      if (input) input.value = '';
+    }
   }
 
   async _onAssetFavorite(event, assetId) {

@@ -10,3 +10,4 @@ Nenhuma versão integral Approved demonstrada. A versão 0.4 foi citada na orige
 - [Retorno histórico SS-HO-20261214-002](docs/history/SS-HO-20261214-002/DESIGN_HANDOFF.md) registra análise e questões, sem mudança de regra.
 - [Retorno atual SS-HO-20261215-003](DESIGN_HANDOFF.md) registra E0 parcial (estático/testes), bloqueio de runtime e questões que afetam o próximo passo; nenhuma regra alterada.
 - [Matriz de aceite](REQUIREMENTS_TRACEABILITY.md) e [princípios](DESIGN_PRINCIPLES.md) são leituras auxiliares. Evidências: [E0](docs/evidence/E0.md).
+- [Decisões de produto do recorte SFX (15/12/2026)](docs/decisions/2026-12-15-sfx-decisions.md): interrupção coletiva por botão, imagem por upload/caminho/URL, criação/renomeação/exclusão de grupos e botões sem grupo ao excluir. Nenhuma alteração de R/P/Q na RuleSpec.
