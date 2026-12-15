@@ -67,7 +67,7 @@ node tests/e2e/soundstage.e2e.mjs
 ```
 
 - Gera fixtures WAV sintéticas em `tmpdir` (não versiona mídia) e reutiliza assets `ss-e2e-beep` / `ss-e2e-tone-3s` se já existirem no catálogo do mundo dev.
-- Cobre: login dev, abertura pelo botão de cena, título/abas localizados, navegação entre abas, overflow, importação por input file, criação de botão SFX, disparo, sobreposição de duas instâncias, parada por botão, volume, mute/unmute (ganho efetivo), Stop All com suspensão/liberação, persistência após reload, fechar/reabrir pelo cabeçalho nativo, redimensionamento 720×520 e screenshots em `docs/evidence/screenshots/`.
+- Cobre: login dev, abertura pelo botão de cena, título/abas localizados, navegação entre abas, overflow, importação por input file, criação de botão SFX, disparo, sobreposição de duas instâncias, parada por botão, volume, **arraste horizontal do fader Master (foco/nó/render/settings/percentual em tempo real)**, **burst de 31 inputs com throttling e flush final**, **arraste vertical do fader SFX em 1100×700**, mute/unmute (ganho efetivo), Stop All com suspensão/liberação, persistência após reload, fechar/reabrir pelo cabeçalho nativo, redimensionamento 720×520 e screenshots em `docs/evidence/screenshots/`.
 - Saída: JSON com `steps`, `errors`, `failure`; código de saída 1 se falhar ou houver erro de console.
 - Limite: verifica estado observável do motor/UI, não audibilidade real nem sincronização entre dois clientes.
 

@@ -25,6 +25,13 @@ const MIXER_CHANNELS = [
 ];
 
 const DEFAULT_MIX = { master: 1, sfx: 1, ambience: 1, music: 1, mute: false };
+const MIXER_THROTTLE_MS = 40;
+
+const clampMixerValue = (value) => {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return 1;
+  return Math.max(0, Math.min(1, number));
+};
 
 const GRID_COLUMNS = [2, 3, 4, 5];
 const TILE_SIZES = ['sm', 'md', 'lg'];
@@ -94,6 +101,20 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     this._gridColumns = 4;
     this._tileSize = 'md';
     this._unsubscribe = null;
+    this._mixerChannelStates = new Map();
+    this._mixerDragChannel = null;
+    this._mixerDragValue = null;
+    this._renderedSessionSignature = null;
+    this._renderDeferred = false;
+  }
+
+  render(options = {}) {
+    if (this._mixerDragChannel !== null && !options?.force) {
+      this._renderDeferred = true;
+      return Promise.resolve(this);
+    }
+    this._renderDeferred = false;
+    return super.render(options);
   }
 
   async initialize() {
@@ -117,14 +138,109 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     }
 
     this._unsubscribe = this.soundstage.sessionCoordinator.subscribeToPortraits(
-      () => this._onPortraitUpdate()
+      (payload) => this._onPortraitUpdate(payload)
     );
 
     console.log('Soundstage | ConsoleUI initialized');
   }
 
-  _onPortraitUpdate() {
-    if (this.rendered) this.render();
+  _onPortraitUpdate(payload) {
+    if (payload?.type === 'impulse') {
+      if (this.rendered) this.render();
+      return;
+    }
+
+    const sessionState = this._currentSession();
+    const mixerState = sessionState?.gmMixerState ?? payload?.gmMixerState;
+    if (mixerState) this._syncMixerDom(mixerState);
+
+    if (!this.rendered) return;
+    if (this._sessionUiSignature(sessionState) !== this._renderedSessionSignature) {
+      this.render();
+    }
+  }
+
+  _sessionUiSignature(sessionState = this._currentSession()) {
+    return JSON.stringify({
+      mode: sessionState?.mode ?? 'soundstage',
+      suspended: Boolean(sessionState?.suspended),
+      musicOverride: Boolean(sessionState?.musicOverride),
+      activeSoundscapeId: sessionState?.activeSoundscapeId ?? null,
+      boardId: sessionState?.boardState?.activeBoardId ?? 'default'
+    });
+  }
+
+  _mixerChannelState(channel) {
+    let state = this._mixerChannelStates.get(channel);
+    if (!state) {
+      state = { timer: null, lastSent: undefined, lastSentAt: 0, pending: undefined, overlay: undefined };
+      this._mixerChannelStates.set(channel, state);
+    }
+    return state;
+  }
+
+  _mergeMixerOverlay(gmMixer) {
+    const merged = { ...gmMixer };
+    for (const [channel, state] of this._mixerChannelStates) {
+      if (state.overlay !== undefined) merged[channel] = state.overlay;
+    }
+    return merged;
+  }
+
+  _updateMixerControlDom(input, value) {
+    const safe = clampMixerValue(value);
+    const percent = Math.round(safe * 100);
+    input.style.setProperty('--ss-fill', `${percent}%`);
+    const output = input.closest('.ss-channel-row')?.querySelector('.ss-mixer-value');
+    if (output) output.textContent = `${percent}%`;
+  }
+
+  _syncMixerDom(gmMixerState) {
+    if (!this.element || !gmMixerState) return;
+    const mixer = { ...DEFAULT_MIX, ...gmMixerState };
+
+    for (const channel of MIXER_CHANNELS) {
+      const id = channel.id;
+      const incoming = clampMixerValue(mixer[id]);
+      const state = this._mixerChannelState(id);
+      const dragging = this._mixerDragChannel === id;
+
+      if (state.overlay !== undefined && Math.abs(state.overlay - incoming) < 0.0005) {
+        state.overlay = undefined;
+      }
+      const displayValue = state.overlay !== undefined ? state.overlay : incoming;
+
+      if (!dragging) {
+        const input = this.element.querySelector(`[data-action="mixerChange"][data-channel="${id}"]`);
+        if (input) {
+          input.value = String(displayValue);
+          this._updateMixerControlDom(input, displayValue);
+        }
+      }
+
+      const key = id === 'master' ? 'mute' : `${id}Mute`;
+      const muted = Boolean(mixer[key]);
+      const muteButton = this.element.querySelector(`[data-action="mixerMute"][data-channel="${id}"]`);
+      if (muteButton) {
+        muteButton.classList.toggle('active', muted);
+        muteButton.setAttribute('aria-pressed', muted ? 'true' : 'false');
+        const icon = muteButton.querySelector('i');
+        if (icon) {
+          icon.classList.toggle('fa-volume-xmark', muted);
+          icon.classList.toggle('fa-volume-high', !muted);
+        }
+      }
+    }
+
+    const masterMuted = Boolean(mixer.mute);
+    const globalMuteButton = this.element.querySelector('[data-action="globalMute"]');
+    if (globalMuteButton) {
+      globalMuteButton.classList.toggle('active', masterMuted);
+      globalMuteButton.setAttribute('aria-pressed', masterMuted ? 'true' : 'false');
+      globalMuteButton.textContent = masterMuted
+        ? this._localize('SOUNDSTAGE.Unmute')
+        : this._localize('SOUNDSTAGE.Mute');
+    }
   }
 
   _localize(key) {
@@ -189,7 +305,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     const sessionState = this.soundstage.sessionCoordinator?.getSessionState?.();
     const catalog = this.soundstage.worldStore?.getCatalog?.() ?? {};
 
-    const gmMixer = { ...DEFAULT_MIX, ...(sessionState?.gmMixerState ?? {}) };
+    const gmMixer = this._mergeMixerOverlay({ ...DEFAULT_MIX, ...(sessionState?.gmMixerState ?? {}) });
 
     const mixerChannels = MIXER_CHANNELS.map((channel) => {
       const raw = Number(gmMixer[channel.id]);
@@ -319,12 +435,14 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       ],
       showGridEdit: Boolean(game.user?.isGM && this._editUnlocked),
       editUnlocked: this._editUnlocked,
-      userIsGM: Boolean(game.user?.isGM)
+      userIsGM: Boolean(game.user?.isGM),
+      sessionSignature: this._sessionUiSignature(sessionState)
     };
   }
 
   async _onRender(context, options) {
     await super._onRender(context, options);
+    this._renderedSessionSignature = context?.sessionSignature ?? this._sessionUiSignature();
     this._bindInputListeners();
   }
 
@@ -332,14 +450,9 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!this.element) return;
 
     this.element.querySelectorAll('[data-action="mixerChange"]').forEach((input) => {
-      input.addEventListener('input', (event) => {
-        const value = Number.parseFloat(input.value);
-        const percent = Math.round((Number.isFinite(value) ? value : 1) * 100);
-        input.style.setProperty('--ss-fill', `${percent}%`);
-        const output = input.closest('.ss-channel-row')?.querySelector('.ss-mixer-value');
-        if (output) output.textContent = `${percent}%`;
-        this._onMixerChange(event, input.dataset.channel, value);
-      });
+      const channel = input.dataset.channel;
+      input.addEventListener('input', () => this._onMixerInput(input, channel));
+      input.addEventListener('change', () => this._onMixerCommit(input, channel));
     });
 
     this.element.querySelectorAll('[data-action="soundscapeChange"]').forEach((select) => {
@@ -491,7 +604,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   async _onMuteToggle(event, channel) {
     const sessionState = this._currentSession();
     if (!sessionState) return;
-    const gmMixer = { ...DEFAULT_MIX, ...(sessionState.gmMixerState ?? {}) };
+    const gmMixer = this._mergeMixerOverlay({ ...DEFAULT_MIX, ...(sessionState.gmMixerState ?? {}) });
     if (channel === 'master') {
       gmMixer.mute = !gmMixer.mute;
     } else {
@@ -500,12 +613,109 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     await this._submit({ type: 'setMixerState', gmMixerState: gmMixer });
   }
 
-  async _onMixerChange(event, channel, value) {
+  _onMixerInput(input, channel) {
+    const value = clampMixerValue(input.value);
+    if (input.ownerDocument?.activeElement !== input) {
+      try {
+        input.focus({ preventScroll: true });
+      } catch (error) {
+        input.focus();
+      }
+    }
+    this._updateMixerControlDom(input, value);
+    this._mixerDragChannel = channel;
+    this._mixerDragValue = value;
+    this._queueMixerValue(channel, value);
+  }
+
+  _onMixerCommit(input, channel) {
+    const value = clampMixerValue(input.value);
+    this._updateMixerControlDom(input, value);
+    if (this._mixerDragChannel === channel) {
+      this._mixerDragChannel = null;
+      this._mixerDragValue = null;
+    }
+    const state = this._mixerChannelState(channel);
+    if (state.timer !== null) {
+      clearTimeout(state.timer);
+      state.timer = null;
+    }
+    state.pending = undefined;
+    this._flushMixerValue(channel, value);
+    if (this._renderDeferred) {
+      this._renderDeferred = false;
+      setTimeout(() => {
+        if (this.rendered && this._mixerDragChannel === null) this.render();
+      }, 0);
+    }
+  }
+
+  _queueMixerValue(channel, value) {
+    const state = this._mixerChannelState(channel);
+    state.pending = value;
+    if (state.timer !== null) return;
+
+    const sinceLast = Date.now() - state.lastSentAt;
+    if (state.lastSent === undefined || sinceLast >= MIXER_THROTTLE_MS) {
+      this._flushMixerValue(channel, value);
+      state.timer = setTimeout(() => {
+        state.timer = null;
+        const pending = state.pending;
+        state.pending = undefined;
+        if (pending !== undefined && (state.lastSent === undefined || Math.abs(state.lastSent - pending) > 0.0005)) {
+          this._flushMixerValue(channel, pending);
+        }
+      }, MIXER_THROTTLE_MS);
+    } else {
+      state.timer = setTimeout(() => {
+        state.timer = null;
+        const pending = state.pending;
+        state.pending = undefined;
+        if (pending !== undefined && (state.lastSent === undefined || Math.abs(state.lastSent - pending) > 0.0005)) {
+          this._flushMixerValue(channel, pending);
+        }
+      }, Math.max(1, MIXER_THROTTLE_MS - sinceLast));
+    }
+  }
+
+  _flushMixerValue(channel, value) {
+    const safeValue = clampMixerValue(value);
+    const state = this._mixerChannelState(channel);
+    state.lastSent = safeValue;
+    state.lastSentAt = Date.now();
+    state.pending = undefined;
+    state.overlay = safeValue;
+
     const sessionState = this._currentSession();
-    if (!sessionState) return;
-    const safeValue = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 1));
-    const gmMixer = { ...DEFAULT_MIX, ...(sessionState.gmMixerState ?? {}), [channel]: safeValue };
-    await this._submit({ type: 'setMixerState', gmMixerState: gmMixer });
+    if (!sessionState) {
+      state.overlay = undefined;
+      return Promise.resolve({ success: false, error: 'Session unavailable' });
+    }
+
+    const gmMixer = this._mergeMixerOverlay({ ...DEFAULT_MIX, ...(sessionState.gmMixerState ?? {}) });
+    gmMixer[channel] = safeValue;
+
+    return this._submit({ type: 'setMixerState', gmMixerState: gmMixer }).then((result) => {
+      if (!result?.success) {
+        state.overlay = undefined;
+        const latest = this._currentSession()?.gmMixerState;
+        if (latest) this._syncMixerDom(latest);
+      }
+      return result;
+    });
+  }
+
+  async _onMixerChange(event, channel, value) {
+    const safeValue = clampMixerValue(value);
+    this._mixerDragChannel = null;
+    this._mixerDragValue = null;
+    const state = this._mixerChannelState(channel);
+    if (state.timer !== null) {
+      clearTimeout(state.timer);
+      state.timer = null;
+    }
+    state.pending = undefined;
+    await this._flushMixerValue(channel, safeValue);
   }
 
   async _onSoundscapeChange(event, soundscapeId) {

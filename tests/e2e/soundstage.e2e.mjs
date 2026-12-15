@@ -182,6 +182,92 @@ async function waitVoicesZero(timeout = 8000) {
   await page.waitForFunction(() => globalThis.Soundstage.audioEngine.getActiveVoices().length === 0, null, { timeout });
 }
 
+async function installMixerProbe(channel) {
+  await page.evaluate((channelId) => {
+    const app = globalThis.Soundstage.consoleUI;
+    const coord = globalThis.Soundstage.sessionCoordinator;
+    if (!window.__mixerProbeOrig) {
+      window.__mixerProbeOrig = {
+        render: app.render.bind(app),
+        submit: coord.submitCommand.bind(coord),
+        broadcast: coord.transport.broadcastPortrait.bind(coord.transport),
+        settingsSet: game.settings.set.bind(game.settings)
+      };
+      app.render = (...args) => {
+        if (window.__mixerProbe) window.__mixerProbe.stats.render++;
+        return window.__mixerProbeOrig.render(...args);
+      };
+      coord.submitCommand = (command) => {
+        if (window.__mixerProbe) window.__mixerProbe.stats.submit++;
+        return window.__mixerProbeOrig.submit(command);
+      };
+      coord.transport.broadcastPortrait = (portrait) => {
+        if (window.__mixerProbe) {
+          window.__mixerProbe.stats.broadcast++;
+          window.__mixerProbe.stats.lastBroadcast = JSON.parse(JSON.stringify(portrait?.gmMixerState ?? null));
+        }
+        return window.__mixerProbeOrig.broadcast(portrait);
+      };
+      game.settings.set = (...args) => {
+        if (window.__mixerProbe) window.__mixerProbe.stats.settings++;
+        return window.__mixerProbeOrig.settingsSet(...args);
+      };
+    }
+
+    const el = document.querySelector(`#soundstage-console [data-action="mixerChange"][data-channel="${channelId}"]`);
+    const output = el.closest(".ss-channel-row").querySelector(".ss-mixer-value");
+    const probe = {
+      channel: channelId,
+      stats: {
+        render: 0, submit: 0, broadcast: 0, settings: 0, inputs: 0, changes: 0,
+        outMismatch: 0, fillMismatch: 0, focusLost: 0, detached: 0, lastBroadcast: null
+      },
+      trace: []
+    };
+    probe.onInput = () => {
+      const stats = probe.stats;
+      stats.inputs++;
+      const pct = `${Math.round(Number(el.value) * 100)}%`;
+      if (output.textContent !== pct) stats.outMismatch++;
+      if (el.style.getPropertyValue("--ss-fill") !== pct) stats.fillMismatch++;
+      if (document.activeElement !== el) stats.focusLost++;
+      if (!el.isConnected) stats.detached++;
+      probe.trace.push(Number(el.value));
+    };
+    probe.onChange = () => { probe.stats.changes++; };
+    el.addEventListener("input", probe.onInput);
+    el.addEventListener("change", probe.onChange);
+    probe.el = el;
+    window.__mixerProbe = probe;
+    window.__userLayoutBefore = JSON.stringify(game.settings.get("soundstage", "userLayout") ?? null);
+  }, channel);
+}
+
+async function readMixerProbe() {
+  return page.evaluate(() => {
+    const probe = window.__mixerProbe;
+    const el = probe.el;
+    const current = document.querySelector(`#soundstage-console [data-action="mixerChange"][data-channel="${probe.channel}"]`);
+    const mixer = globalThis.Soundstage.sessionCoordinator.getSessionState()?.gmMixerState ?? {};
+    return {
+      channel: probe.channel,
+      stats: { ...probe.stats },
+      traceCount: probe.trace.length,
+      uniqueValues: new Set(probe.trace).size,
+      finalInput: Number(current.value),
+      finalOut: current.closest(".ss-channel-row").querySelector(".ss-mixer-value").textContent,
+      finalFill: current.style.getPropertyValue("--ss-fill"),
+      sessionValue: mixer[probe.channel] ?? null,
+      collectiveValue: globalThis.Soundstage.playerMixer.getCollectiveMix()?.[probe.channel] ?? null,
+      lastBroadcastValue: probe.stats.lastBroadcast?.[probe.channel] ?? null,
+      sameNode: current === el,
+      connected: el.isConnected,
+      activeIsInput: document.activeElement === el,
+      userLayoutUnchanged: JSON.stringify(game.settings.get("soundstage", "userLayout") ?? null) === window.__userLayoutBefore
+    };
+  });
+}
+
 try {
   await step("join dev world and wait for module", async () => {
     await page.goto(`${BASE_URL}/join`, { waitUntil: "domcontentloaded" });
@@ -327,6 +413,143 @@ try {
     assert.ok(Math.abs(state.sessionSfx - 0.42) < 0.001);
     assert.equal(state.domValue, "0.42");
     return state;
+  });
+
+  await step("drag horizontal Master fader smoothly without re-render or focus loss", async () => {
+    await page.evaluate(async () => { await globalThis.Soundstage.consoleUI.setPosition({ width: 900, height: 600 }); });
+    await page.waitForTimeout(350);
+    await installMixerProbe("master");
+    const input = page.locator('#soundstage-console [data-action="mixerChange"][data-channel="master"]');
+    const box = await input.boundingBox();
+    await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2);
+    await page.mouse.down();
+    for (let i = 1; i <= 18; i++) {
+      await page.mouse.move(box.x + box.width * (0.2 + 0.6 * i / 18), box.y + box.height / 2);
+      await page.waitForTimeout(25);
+    }
+    await page.mouse.up();
+    await page.waitForFunction(() => {
+      const el = document.querySelector('#soundstage-console [data-action="mixerChange"][data-channel="master"]');
+      const state = globalThis.Soundstage.sessionCoordinator.getSessionState()?.gmMixerState?.master ?? 1;
+      return Math.abs(state - Number(el.value)) < 0.011;
+    }, null, { timeout: 5000 });
+    await page.waitForTimeout(150);
+    const result = await readMixerProbe();
+    assert.equal(result.stats.render, 0, "console re-rendered during horizontal drag");
+    assert.equal(result.stats.detached, 0, "slider detached during drag");
+    assert.equal(result.stats.focusLost, 0, "slider lost focus during drag");
+    assert.equal(result.stats.outMismatch, 0, "percent output diverged during drag");
+    assert.equal(result.stats.fillMismatch, 0, "slider fill diverged during drag");
+    assert.equal(result.stats.settings, 0, "settings written during drag");
+    assert.equal(result.userLayoutUnchanged, true, "userLayout mutated during drag");
+    assert.ok(result.stats.inputs >= 8, `too few input events: ${result.stats.inputs}`);
+    assert.ok(result.uniqueValues >= 6, `slider did not move continuously: ${result.uniqueValues}`);
+    assert.ok(result.stats.changes >= 1, "final change event missing");
+    assert.ok(result.stats.submit >= 1 && result.stats.submit <= result.stats.inputs + 1, `unexpected submits: ${result.stats.submit}/${result.stats.inputs}`);
+    assert.equal(result.stats.broadcast, result.stats.submit, "broadcast count differs from command count");
+    assert.equal(result.sameNode, true, "slider node replaced");
+    assert.equal(result.connected, true);
+    assert.equal(result.activeIsInput, true);
+    assert.ok(Math.abs(result.finalInput - result.sessionValue) < 0.001, "session value not synced");
+    assert.ok(Math.abs(result.finalInput - result.collectiveValue) < 0.001, "collective mix not synced");
+    assert.ok(Math.abs(result.finalInput - result.lastBroadcastValue) < 0.001, "final broadcast missing value");
+    const pct = `${Math.round(result.finalInput * 100)}%`;
+    assert.equal(result.finalOut, pct);
+    assert.equal(result.finalFill, pct);
+    return result;
+  });
+
+  await step("throttle rapid volume input and sync final value", async () => {
+    await installMixerProbe("music");
+    const burst = await page.evaluate(() => {
+      const input = document.querySelector('#soundstage-console [data-action="mixerChange"][data-channel="music"]');
+      for (let i = 1; i <= 30; i++) {
+        input.value = (0.2 + 0.5 * i / 30).toFixed(2);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      input.value = "0.77";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      return window.__mixerProbe.trace.slice();
+    });
+    await page.waitForFunction(() => Math.abs((globalThis.Soundstage.sessionCoordinator.getSessionState()?.gmMixerState?.music ?? 1) - 0.77) < 0.001, null, { timeout: 5000 });
+    await page.waitForTimeout(150);
+    const result = await readMixerProbe();
+    assert.equal(burst.length, 31);
+    assert.equal(result.stats.inputs, 31);
+    assert.equal(result.stats.changes, 1);
+    assert.equal(result.stats.render, 0, "console re-rendered during rapid input");
+    assert.equal(result.stats.settings, 0, "settings written during rapid input");
+    assert.equal(result.stats.focusLost, 0);
+    assert.equal(result.stats.detached, 0);
+    assert.equal(result.stats.outMismatch, 0);
+    assert.equal(result.stats.fillMismatch, 0);
+    assert.ok(result.stats.submit >= 2 && result.stats.submit <= 4, `throttle expected 2-4 submits, got ${result.stats.submit}`);
+    assert.ok(result.stats.submit < result.stats.inputs / 4, `commands not throttled: ${result.stats.submit}/${result.stats.inputs}`);
+    assert.equal(result.stats.broadcast, result.stats.submit);
+    assert.equal(result.uniqueValues, 31);
+    assert.equal(result.finalInput, 0.77);
+    assert.equal(result.finalOut, "77%");
+    assert.equal(result.finalFill, "77%");
+    assert.ok(Math.abs(result.sessionValue - 0.77) < 0.001);
+    assert.ok(Math.abs(result.collectiveValue - 0.77) < 0.001);
+    assert.ok(Math.abs(result.lastBroadcastValue - 0.77) < 0.001);
+    assert.equal(result.userLayoutUnchanged, true);
+    assert.equal(result.sameNode, true);
+    assert.equal(result.connected, true);
+    return result;
+  });
+
+  await step("drag vertical fader in expanded window smoothly and sync final value", async () => {
+    await page.evaluate(async () => { await globalThis.Soundstage.consoleUI.setPosition({ width: 1100, height: 700 }); });
+    await page.waitForTimeout(450);
+    const layout = await page.evaluate(() => {
+      const el = document.querySelector('#soundstage-console [data-action="mixerChange"][data-channel="sfx"]');
+      const rect = el.getBoundingClientRect();
+      return { transform: getComputedStyle(el).transform, width: rect.width, height: rect.height };
+    });
+    assert.ok(layout.height > layout.width && layout.transform !== "none", `vertical fader layout not active: ${JSON.stringify(layout)}`);
+    await installMixerProbe("sfx");
+    const input = page.locator('#soundstage-console [data-action="mixerChange"][data-channel="sfx"]');
+    const box = await input.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.2);
+    await page.mouse.down();
+    for (let i = 1; i <= 18; i++) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height * (0.2 + 0.6 * i / 18));
+      await page.waitForTimeout(25);
+    }
+    await page.mouse.up();
+    await page.waitForFunction(() => {
+      const el = document.querySelector('#soundstage-console [data-action="mixerChange"][data-channel="sfx"]');
+      const state = globalThis.Soundstage.sessionCoordinator.getSessionState()?.gmMixerState?.sfx ?? 1;
+      return Math.abs(state - Number(el.value)) < 0.011;
+    }, null, { timeout: 5000 });
+    await page.waitForTimeout(150);
+    const result = await readMixerProbe();
+    assert.equal(result.stats.render, 0, "console re-rendered during vertical drag");
+    assert.equal(result.stats.detached, 0, "vertical fader detached during drag");
+    assert.equal(result.stats.focusLost, 0, "vertical fader lost focus during drag");
+    assert.equal(result.stats.outMismatch, 0);
+    assert.equal(result.stats.fillMismatch, 0);
+    assert.equal(result.stats.settings, 0);
+    assert.equal(result.userLayoutUnchanged, true);
+    assert.ok(result.stats.inputs >= 8, `too few vertical input events: ${result.stats.inputs}`);
+    assert.ok(result.uniqueValues >= 6, `vertical fader did not move continuously: ${result.uniqueValues}`);
+    assert.ok(result.stats.changes >= 1);
+    assert.ok(result.stats.submit >= 1 && result.stats.submit <= result.stats.inputs + 1);
+    assert.equal(result.stats.broadcast, result.stats.submit);
+    assert.equal(result.sameNode, true);
+    assert.equal(result.connected, true);
+    assert.equal(result.activeIsInput, true);
+    assert.ok(Math.abs(result.finalInput - result.sessionValue) < 0.001);
+    assert.ok(Math.abs(result.finalInput - result.collectiveValue) < 0.001);
+    assert.ok(Math.abs(result.finalInput - result.lastBroadcastValue) < 0.001);
+    const pct = `${Math.round(result.finalInput * 100)}%`;
+    assert.equal(result.finalOut, pct);
+    assert.equal(result.finalFill, pct);
+    await page.evaluate(async () => { await globalThis.Soundstage.consoleUI.setPosition({ width: 900, height: 600 }); });
+    await page.waitForTimeout(300);
+    return { layout, ...result };
   });
 
   await step("mute and unmute preserve playback", async () => {

@@ -119,6 +119,22 @@ test("Soundstage registration helpers exist for scene controls", async () => {
   assert.equal(playerTools.soundstageOpen, undefined);
 });
 
+test("mixer drag defers console re-render and mixer-only portraits avoid full render", async () => {
+  const app = new ConsoleUI(fakeSoundstage());
+  await app.initialize();
+  app.rendered = true;
+  app._renderedSessionSignature = app._sessionUiSignature();
+  const rendersBefore = app._renders;
+
+  app._onPortraitUpdate({ gmMixerState: { master: 1, sfx: 0.7, ambience: 1, music: 1, mute: false } });
+  assert.equal(app._renders, rendersBefore, "mixer-only portrait must not replace the console DOM");
+
+  app._mixerDragChannel = "sfx";
+  app.render();
+  assert.equal(app._renders, rendersBefore, "render during active drag must be deferred");
+  assert.equal(app._renderDeferred, true);
+});
+
 test("_prepareContext exposes library assets and soundboard buttons with playing state", async () => {
   globalThis.game.user = { id: "gm1", isGM: true };
   const app = new ConsoleUI({

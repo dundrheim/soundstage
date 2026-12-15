@@ -122,3 +122,13 @@ Sem release.
 - Testes: `node --test tests/*.test.mjs` → **56/56**; E2E `tests/e2e/soundstage.e2e.mjs` → **14/14, exit 0, 0 erros** (helper `ensureLibraryOpen` para a biblioteca recolhida); novo `tests/e2e/soundstage.visual.mjs` → `ok=true` com métricas de abas, Stop All, tile visível e overflow; verificação interativa via Playwright MCP (build 371).
 
 Sem release.
+
+## 15/12/2026 · RF04 — fluidez dos sliders de volume (branch: soundstage-premium)
+
+- Causa identificada: cada evento `input` dos ranges do Master Mixer chamava `setMixerState` → broadcast de portrait → `ConsoleUI.render()` completo, substituindo o DOM e derrubando foco/arraste; também gerava um comando/broadcast e re-render por frame, embora nenhum setting fosse gravado.
+- `src/ui/console.mjs`: throttle de 40 ms com envio imediato (leading) e flush final em `change`; atualização imediata de valor/percentual/`--ss-fill` no DOM; foco garantido no controle durante o arraste; overlay local por canal para não saltar com portrait em voo; `render()` adiado enquanto há arraste ativo e reaplicado depois; `_onPortraitUpdate` atualiza apenas o mixer via `_syncMixerDom` (valores, percentuais, mute/ícone, mute global) e só re-renderiza quando a assinatura estrutural muda; falha de comando reverte overlay/DOM para o estado da sessão.
+- `tests/console.test.mjs`: teste de portrait apenas de mixer sem re-render e de render adiado durante arraste (57 testes Node no total).
+- `tests/e2e/soundstage.e2e.mjs`: 3 novas etapas — arraste horizontal do fader Master em 900×600, burst de 31 inputs com throttling (2 comandos/broadcasts para 31 inputs) e arraste vertical do fader SFX em 1100×700 — validando foco, nó DOM preservado, continuidade, percentual/preenchimento em tempo real, 0 re-renders, 0 escritas de settings, sincronização final em `sessionState`, `PlayerMixer` e último broadcast (17/17 etapas, `exit=0`, 0 erros).
+- Evidência RF04 registrada em `docs/evidence/E0.md`; `tests/runtime.md` e `PROJECT_CONTEXT.md` atualizados. Sem alteração visual (CSS/template preservados) e sem mudança no motor de áudio.
+
+Sem release.
