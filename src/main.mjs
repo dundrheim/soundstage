@@ -1,0 +1,190 @@
+/**
+ * Soundstage - Main Entry Point
+ * Initializes the module, registers settings, and coordinates all subsystems.
+ */
+
+import { SoundstageSettings } from './settings.mjs';
+import { WorldStore } from './world/store.mjs';
+import { Library } from './world/library.mjs';
+import { ImportManager } from './world/import.mjs';
+import { PermissionManager } from './session/policy.mjs';
+import { SessionTransport } from './session/transport.mjs';
+import { SessionCoordinator } from './session/coordinator.mjs';
+import { AudioEngine } from './audio/engine.mjs';
+import { PlayerMixer } from './audio/mixer.mjs';
+import { SFXManager } from './audio/sfx.mjs';
+import { AmbienceManager } from './audio/ambience.mjs';
+import { MusicManager } from './audio/music.mjs';
+import { SoundscapeDirector } from './director/director.mjs';
+import { AutomationEngine } from './director/automation.mjs';
+import { NativeIntegration } from './foundry/native.mjs';
+import { EventObserver } from './foundry/events.mjs';
+import { ConsoleUI } from './ui/console.mjs';
+import { StudioUI } from './ui/studio.mjs';
+import { LiveUI } from './ui/live.mjs';
+import { MiniPlayerUI } from './ui/mini.mjs';
+import { PlayerMixerUI } from './ui/player.mjs';
+
+/** @type {Object<string, any>} */
+export const Soundstage = {
+  worldStore: null,
+  library: null,
+  importManager: null,
+  permissionManager: null,
+  sessionTransport: null,
+  sessionCoordinator: null,
+  audioEngine: null,
+  playerMixer: null,
+  sfxManager: null,
+  ambienceManager: null,
+  musicManager: null,
+  soundscapeDirector: null,
+  automationEngine: null,
+  nativeIntegration: null,
+  eventObserver: null,
+  consoleUI: null,
+  studioUI: null,
+  liveUI: null,
+  miniPlayerUI: null,
+  playerMixerUI: null,
+  _initialized: false,
+
+  async init() {
+    if (this._initialized) return;
+    this._initialized = true;
+
+    SoundstageSettings.register();
+
+    this.worldStore = new WorldStore();
+    await this.worldStore.initialize();
+
+    this.library = new Library(this.worldStore);
+    this.importManager = new ImportManager(this.library, this.worldStore);
+    this.permissionManager = new PermissionManager(this.worldStore);
+
+    this.audioEngine = new AudioEngine();
+    this.playerMixer = new PlayerMixer(this.audioEngine);
+    this.sfxManager = new SFXManager(this.audioEngine, this.library, this.permissionManager, this);
+    this.ambienceManager = new AmbienceManager(this.audioEngine, this.library);
+    this.musicManager = new MusicManager(this.audioEngine, this.library);
+
+    this.sessionTransport = new SessionTransport(this.permissionManager);
+    this.soundscapeDirector = new SoundscapeDirector(
+      this.library,
+      this.sfxManager,
+      this.ambienceManager,
+      this.musicManager,
+      null // Will set sessionCoordinator after creation
+    );
+    this.sessionCoordinator = new SessionCoordinator(
+      this.sessionTransport,
+      this.permissionManager,
+      this.worldStore,
+      this.soundscapeDirector
+    );
+    // Set the sessionCoordinator reference in SoundscapeDirector
+    this.soundscapeDirector.coordinator = this.sessionCoordinator;
+    this.automationEngine = new AutomationEngine(
+      this.soundscapeDirector,
+      this.permissionManager,
+      this.sessionCoordinator
+    );
+
+    this.nativeIntegration = new NativeIntegration(this.sessionCoordinator, this.audioEngine);
+    this.nativeIntegration.director = this.soundscapeDirector;
+    this.eventObserver = new EventObserver(this.automationEngine, this.sessionCoordinator);
+
+    this.consoleUI = new ConsoleUI(this);
+    this.studioUI = new StudioUI(this);
+    this.liveUI = new LiveUI(this);
+    this.miniPlayerUI = new MiniPlayerUI(this);
+    this.playerMixerUI = new PlayerMixerUI(this);
+
+    this._registerHooks();
+
+    console.log('Soundstage | Module initialized');
+  },
+
+  async ready() {
+
+    await this.worldStore.loadCatalog();
+    await this.sessionCoordinator.initialize();
+
+    this.eventObserver.connect();
+    this.sessionTransport.registerListeners();
+    this.consoleUI.initialize();
+
+    console.log('Soundstage | Ready');
+  },
+
+  _registerHooks() {
+    Hooks.on('updateSetting', (setting, value, diff) => {
+      if (setting.startsWith('soundstage.')) {
+        this._handleSettingChange(setting, value, diff);
+      }
+    });
+
+    Hooks.once('shutdown', () => this.shutdown());
+  },
+
+  _handleSettingChange(setting, value, diff) {
+    if (setting === 'soundstage.audioMasterGain') {
+      this.audioEngine?.setMasterGain(value);
+    }
+  },
+
+  shutdown() {
+    this.eventObserver?.disconnect();
+    this.sessionTransport?.unregisterListeners();
+    this.audioEngine?.shutdown();
+    this.consoleUI?.close();
+    this.miniPlayerUI?.close();
+    this.playerMixerUI?.close();
+
+    console.log('Soundstage | Shutdown complete');
+  },
+
+  getConsole() {
+    return this.consoleUI;
+  },
+
+  openConsole() {
+    this.consoleUI?.open();
+  },
+
+  toggleConsole() {
+    this.consoleUI?.toggle();
+  },
+
+  /**
+   * Register SceneControl button for Soundstage (hook handler)
+   * @param {Array} controls - Scene control buttons array
+   * @returns {void}
+   */
+  registerSceneControls(controls) {
+    if (!game.user?.isGM) return;
+    
+    const existing = controls.find(c => c.name === "soundstage");
+    if (existing) return;
+    
+    controls.push({
+      name: "soundstage",
+      title: "Soundstage",
+      icon: "fa-solid fa-soundboard",
+      layer: "soundstage",
+      tools: [
+        {
+          name: "openConsole",
+          title: "Open Console",
+          icon: "fa-solid fa-soundboard",
+          button: true,
+          onClick: () => Soundstage.openConsole()
+        }
+      ]
+    });
+  }
+};
+
+globalThis.Soundstage = Soundstage;
+
+export default Soundstage;
