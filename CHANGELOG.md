@@ -171,3 +171,13 @@ Sem release.
 - Evidências em `docs/evidence/E0.md` (Runtime Feedback 07) e screenshot `docs/evidence/screenshots/rf06-ambience-900x600.png`.
 
 Sem release.
+
+## 15/12/2026 · RF06 — encerramento incremental (branch: soundstage-premium)
+
+- Investigação prolongada do E2E suspensa; prioridade passa a ser Feature Complete da V1.
+- Verificação mínima independente no Foundry 14.371 com GM: ativação pela UI, loop contínuo (mesma voz após 2,6 s para WAV de 2 s), volume 0,35 sem reinício e parada confirmados; catálogo restaurado ao final.
+- Segunda e última tentativa diagnóstica do fluxo de mix não indicou defeito funcional; o botão de link exige Edit Mode desbloqueado (gate esperado da UI).
+- E2E RF06 permanece preservado como pendência de QA com causa não determinada; RF06 não é declarada integralmente validada.
+- Testes unitários preservados; D-SFX-01 a D-SFX-04 confirmadas e preservadas.
+
+Sem release.
