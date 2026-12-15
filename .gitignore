@@ -1,0 +1,29 @@
+# Dados privados e instalações locais
+.env
+.env.*
+*.pem
+*.key
+*.log
+Data/
+worlds/
+backups/
+Config/
+*.db
+*.sqlite*
+*.zip
+*.wav
+*.mp3
+*.ogg
+*.flac
+*.webm
+*.m4a
+
+# Dependências, artefatos e relatórios locais
+node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/
+.DS_Store
+.idea/
+.vscode/
