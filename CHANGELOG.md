@@ -143,3 +143,18 @@ Sem release.
 - Evidência RF04 em `docs/evidence/E0.md` (Runtime Feedback 05), nota no ADR 02, `tests/runtime.md` e `PROJECT_CONTEXT.md`. Audibilidade não comprovada; Q-07/Q-11 permanecem abertas.
 
 Sem release.
+
+## 15/12/2026 · RF05 — SFX Soundboard Complete (branch: soundstage-premium)
+
+- **Editor de botões/Inspector:** personalização de nome, ícone (lista `fa-*`), imagem (caminho/URL), cor `#rrggbb`, grupo e tags; `ImportManager.updateButton`/`updateAsset` com validação e persistência no catálogo; `sfxFavorites` (setting user) e favoritos de asset em `userFavorites`.
+- **Organização:** grupos no soundboard (criação/atribuição/filtro), busca de botões, filtro de favoritos, busca/tag/filtro na biblioteca e exibição de tags.
+- **Reordenação:** Drag & Drop HTML5 com marcador de destino + mover antes/depois por teclado no Inspector; `reorderButtons` valida o conjunto exato de IDs.
+- **Live Mode:** edição estrutural somente com GM + Edit desbloqueado; modo bloqueado sem Inspector/draggable/ações; estado de desbloqueio não é persistido.
+- **Prévia GM exclusiva (R-09):** `previewAsset`/`previewButton` privadas, uma voz de prévia por vez, sem impulse/estado coletivo; players negados; prévia não marca tile como tocando.
+- **Gestão sem apagar arquivos:** `removeButton` lógico preserva asset; `removeAsset` bloqueia com referências (`Asset in use`) e só remove a entrada lógica; nenhum arquivo físico é excluído.
+- **Multicliente SFX:** parada por botão agora é coletiva (`sfxStop` com `stopEpoch`/permissão/remetente atestado); edições de catálogo propagam ao player via `updateSetting` (corrigido caso em que `changes.value` chegou como string no 14.371, preferindo o objeto do documento `Setting`/`game.settings.get`).
+- **Feedback de sobreposição:** tile exibe `Playing · N×` e `data-instances`.
+- **Testes:** unitários **82/82**; novo E2E multicliente GM+jogador `tests/e2e/soundstage.rf05.mjs` **13/13, exit 0**; regressões `soundstage.e2e.mjs` **17/17**, `soundstage.multiplayer.mjs` **17/17**, `soundstage.visual.mjs` **ok=true (7 shots)**. Screenshots RF05 em `docs/evidence/screenshots/` (`rf05-operation-900x600.png`, `rf05-edit-inspector-900x600.png`, `rf05-edit-720x520.png`); screenshots rf02/rf03 preservados.
+- **Evidência/documentação:** `docs/evidence/E0.md` (Runtime Feedback 06), `tests/runtime.md`, `PROJECT_CONTEXT.md`, `README.md`, `REQUIREMENTS_TRACEABILITY.md`. Audibilidade física não comprovada; Q-07/Q-11 permanecem abertas.
+
+Sem release.

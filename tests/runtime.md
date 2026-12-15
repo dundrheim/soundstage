@@ -99,6 +99,20 @@ node tests/e2e/soundstage.multiplayer.mjs
 - Saída: JSON com `steps`, `latencySummary`, `errors` (mensagens de desconexão intencional do cenário offline ficam em `expectedOfflineErrors`), `audibility`; `exit=1` em falha ou erro inesperado.
 - Limite: mede estado observável do motor/UI e timestamps de página no mesmo host com dois clientes headless competindo por CPU (não é tolerância Q-11). Não comprova audibilidade física; não exercita failover com dois GMs controlados nem Ambience/Music.
 
+## SFX Soundboard completo (RF05)
+
+Script reutilizável: `tests/e2e/soundstage.rf05.mjs` (GM + jogador em contextos Playwright independentes).
+
+```bash
+node tests/e2e/soundstage.rf05.mjs
+# opcional: SOUNDSTAGE_GM, SOUNDSTAGE_PLAYER, SOUNDSTAGE_PASSWORD, SOUNDSTAGE_URL,
+#           SOUNDSTAGE_PLAYWRIGHT, SOUNDSTAGE_HEADFUL=1
+```
+
+- Snapshot do catálogo/favoritos/layout em `finally`; usa fixtures sintéticas `ss-rf05-alpha`/`ss-rf05-beta` (10 s) geradas em runtime e restaura o catálogo ao final.
+- Cobre: operação bloqueada vs Edit desbloqueado; personalização (nome/ícone/imagem/cor/grupo/tags) com propagação ao catálogo do jogador; prévia GM exclusiva (1 voz local, 0 no player, player negado); favoritos e filtros (botão/asset/tag/busca/grupo); Drag & Drop + reordenação por teclado; parada coletiva por botão; remoção lógica de botão/asset com bloqueio por referência e verificação `HEAD` de que o arquivo físico permanece; persistência após recarga; screenshots `rf05-operation-900x600.png`, `rf05-edit-inspector-900x600.png`, `rf05-edit-720x520.png`.
+- Saída: JSON com `steps`, `shots`, `errors`, `persistence`; `exit=1` em falha/erro. Não comprova audibilidade física.
+
 ## Registro de resultado
 
 Preencher em `docs/evidence/E0.md` (status `Pending` · `Partial` · `Failed` · `Verified`, com causa). Não carimbar tolerâncias Q-11 sem decisão de produto.

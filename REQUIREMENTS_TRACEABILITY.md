@@ -2,7 +2,7 @@
 
 **Todos os casos estão Pending.** Os vínculos R abaixo reproduzem os de [§8 da especificação](RULESPEC.md), inclusive quando o caso observa só parte do requisito. As verificações adicionais no fim completam o alcance. [Tarefas](IMPLEMENTATION_PLAN.md) e [testes](TEST_PLAN.md) são futuros. I3 repete todas as linhas.
 
-> **15/12/2026 — E0 parcial:** existem correções técnicas, testes Node e evidências de runtime em [docs/evidence/E0.md](docs/evidence/E0.md) (RF02–RF05), incluindo E2E multicliente da fundação SFX; **nenhum AC foi fechado** (audibilidade física, failover multi-GM, Ambience/Music e decisões Q-07/Q-11 permanecem fora do alcance) e os status desta matriz não mudam.
+> **15/12/2026 — E0 parcial:** existem correções técnicas, testes Node e evidências de runtime em [docs/evidence/E0.md](docs/evidence/E0.md) (RF02–RF06), incluindo E2E multicliente da fundação SFX e do Soundboard SFX (personalização, favoritos/filtros, reordenação, prévia GM exclusiva, gestão lógica sem apagar arquivos); **nenhum AC foi fechado** (audibilidade física, failover multi-GM, Ambience/Music e decisões Q-07/Q-11 permanecem fora do alcance) e os status desta matriz não mudam.
 
 |AC|R vinculados|Responsável lógico|Tarefas|Suítes|Resultado a observar e dependência|
 |---|---|---|---|---|---|
