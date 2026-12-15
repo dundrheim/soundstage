@@ -56,6 +56,21 @@ Registrar qualquer erro do console do navegador junto ao resultado.
 1. Registrar sequência de hooks por cliente em troca de cena, início/fim/exclusão de combate e visualização de cena sem ativação.
 2. Confirmar se `combatStart` ocorre só no iniciador (já esperado) e se eventos confirmados chegam aos demais.
 
+## Teste E2E automatizado (RF02)
+
+Script reutilizável: `tests/e2e/soundstage.e2e.mjs` (Playwright real contra o Foundry de desenvolvimento; não usa mocks de render).
+
+```bash
+node tests/e2e/soundstage.e2e.mjs
+# opcional: SOUNDSTAGE_URL, SOUNDSTAGE_USER (default TestBotGM), SOUNDSTAGE_PASSWORD (default vazio),
+#           SOUNDSTAGE_PLAYWRIGHT (caminho do módulo playwright), SOUNDSTAGE_HEADFUL=1
+```
+
+- Gera fixtures WAV sintéticas em `tmpdir` (não versiona mídia) e reutiliza assets `ss-e2e-beep` / `ss-e2e-tone-3s` se já existirem no catálogo do mundo dev.
+- Cobre: login dev, abertura pelo botão de cena, título/abas localizados, navegação entre abas, overflow, importação por input file, criação de botão SFX, disparo, sobreposição de duas instâncias, parada por botão, volume, mute/unmute (ganho efetivo), Stop All com suspensão/liberação, persistência após reload, fechar/reabrir pelo cabeçalho nativo, redimensionamento 720×520 e screenshots em `docs/evidence/screenshots/`.
+- Saída: JSON com `steps`, `errors`, `failure`; código de saída 1 se falhar ou houver erro de console.
+- Limite: verifica estado observável do motor/UI, não audibilidade real nem sincronização entre dois clientes.
+
 ## Registro de resultado
 
 Preencher em `docs/evidence/E0.md` (status `Pending` · `Partial` · `Failed` · `Verified`, com causa). Não carimbar tolerâncias Q-11 sem decisão de produto.

@@ -99,3 +99,15 @@ Sem release.
 - `tests/runtime.md`: roteiro do fluxo mínimo RF01 para reteste.
 
 Sem release.
+
+## 15/12/2026 · RF02 — E2E Playwright e refinamento visual da Director Console (branch: soundstage-premium)
+
+- Evidência RF02 em `docs/evidence/E0.md` com screenshots antes/rodada1/depois (1440×900 e 720×520) e resultado E2E 14/14.
+- i18n: `lang/en.json` + manifesto declara `en` e `pt-BR`; fallback no `ready()` preenche chaves ausentes do idioma ativo (servidor mantinha manifesto antigo em memória).
+- Template: `.soundstage-console` como filho único do root (o mixin descarta o elemento root); removidos botões duplicados de minimizar/fechar; `title` nas abas; hints em Ambience/Music.
+- CSS: reset de padding/tipografia do `window-content`; abas flexíveis com ellipsis; biblioteca 220px; monitores 200px; mixer compacto com sliders horizontais e thumbs coloridos; Stop All compacto; tiles SFX quadrados (`height: auto` contra o `button { height }` global do Foundry); sem `slider-vertical`.
+- Runtime: hook `updateSetting` corrigido (documento `Setting`); `ImportManager` cria diretório com `FilePicker.createDirectory` antes do upload; `SessionCoordinator` notifica assinantes locais no broadcast (mute/volume/Stop All refletem localmente).
+- Testes: 56 unitários Node; E2E reutilizável `tests/e2e/soundstage.e2e.mjs` (Playwright real, 14 etapas) com screenshots.
+- Documentação: `tests/runtime.md` (execução E2E), `README.md`, `PROJECT_CONTEXT.md`.
+
+Sem release.
