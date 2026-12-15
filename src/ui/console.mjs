@@ -54,6 +54,9 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       previous: function (event) { return this._onPreviousMusic(event); },
       shuffle: function (event) { return this._onShuffleMusic(event); },
       repeat: function (event) { return this._onRepeatMusic(event); },
+      sfxTrigger: function (event, target) { return this._onSfxTrigger(event, target.dataset.buttonId); },
+      sfxStop: function (event, target) { return this._onSfxStop(event, target.dataset.buttonId); },
+      sfxAdd: function (event, target) { return this._onSfxAdd(event, target.dataset.assetId); },
       minimize: function () { return this.minimize(); }
     }
   };
@@ -67,6 +70,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     this.soundstage = soundstage;
     this._activeTab = 'sfx';
     this._editUnlocked = false;
+    this._searchQuery = '';
     this._unsubscribe = null;
   }
 
@@ -152,6 +156,30 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
 
     const activeSoundscapeId = sessionState?.activeSoundscapeId ?? null;
 
+    // Minimal library + soundboard projections (RF01: import -> soundboard -> trigger/stop).
+    const library = this.soundstage.library;
+    const boardId = sessionState?.boardState?.activeBoardId ?? "default";
+    const activeVoices = this.soundstage.sfxManager?.getActiveVoices?.() ?? [];
+    const activeByButton = new Map();
+    for (const voice of activeVoices) {
+      if (!voice.buttonId) continue;
+      const list = activeByButton.get(voice.buttonId) ?? [];
+      list.push(voice.instanceId);
+      activeByButton.set(voice.buttonId, list);
+    }
+    const libraryAssets = (library?.getAssets?.({ query: this._searchQuery }) ?? []).map((asset) => ({
+      id: asset.id,
+      name: asset.name,
+      category: asset.categories?.[0] ?? "",
+      tags: asset.tags ?? []
+    }));
+    const sfxButtons = (library?.getButtonsForBoard?.(boardId) ?? []).map((button) => ({
+      id: button.id,
+      label: button.label,
+      playing: activeByButton.has(button.id),
+      instances: activeByButton.get(button.id)?.length ?? 0
+    }));
+
     return {
       tabs: TABS.map((tab) => ({ ...tab, label: this._localize(tab.label), active: tab.id === this._activeTab })),
       activeTab: this._activeTab,
@@ -170,6 +198,10 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       })),
       gmMixer,
       mixerChannels,
+      boardId,
+      libraryAssets,
+      sfxButtons,
+      searchQuery: this._searchQuery,
       monitors: [
         { id: 'ambience', label: 'Ambience' },
         { id: 'music', label: 'Music' }
@@ -204,6 +236,19 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         this._onSeekMusic(event, Number.parseFloat(input.value));
       });
     });
+
+    this.element.querySelectorAll('[data-ss-import]').forEach((input) => {
+      input.addEventListener('change', (event) => {
+        this._onImportFiles(event, input);
+      });
+    });
+
+    this.element.querySelectorAll('[data-action="librarySearch"]').forEach((input) => {
+      input.addEventListener('change', () => {
+        this._searchQuery = input.value ?? '';
+        if (this.rendered) this.render();
+      });
+    });
   }
 
   _currentSession() {
@@ -221,6 +266,65 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       }
     }
     return { success: false, error: 'Coordinator unavailable' };
+  }
+
+  _notify(type, key, details = "") {
+    const message = `${this._localize(key)}${details ? `: ${details}` : ""}`;
+    try {
+      ui.notifications?.[type]?.(message);
+    } catch (error) {
+      console.warn(message);
+    }
+  }
+
+  async _onImportFiles(event, input) {
+    const files = Array.from(input?.files ?? []);
+    if (!files.length) return;
+    try {
+      const results = await this.soundstage.importManager.importFiles(files);
+      const failed = results.filter((r) => r.status === "failed");
+      const done = results.length - failed.length;
+      if (done > 0) this._notify("info", "SOUNDSTAGE.ImportDone", `${done}/${results.length}`);
+      if (failed.length) {
+        this._notify("warn", "SOUNDSTAGE.ImportFailed", failed.map((f) => `${f.itemId} (${f.error})`).join(", "));
+      }
+    } catch (error) {
+      this._notify("error", "SOUNDSTAGE.ImportFailed", error.message);
+    } finally {
+      if (input) input.value = "";
+      if (this.rendered) this.render();
+    }
+  }
+
+  async _onSfxAdd(event, assetId) {
+    try {
+      const result = await this.soundstage.importManager.addAssetToSoundboard(assetId);
+      if (!result?.success) this._notify("warn", "SOUNDSTAGE.AddFailed", result?.error ?? "");
+      else this._notify("info", "SOUNDSTAGE.AddDone");
+    } catch (error) {
+      this._notify("error", "SOUNDSTAGE.AddFailed", error.message);
+    } finally {
+      if (this.rendered) this.render();
+    }
+  }
+
+  async _onSfxTrigger(event, buttonId) {
+    try {
+      const result = await this.soundstage.sfxManager.triggerButton(buttonId);
+      if (!result?.success) this._notify("warn", "SOUNDSTAGE.SfxFailed", result?.error ?? "");
+    } catch (error) {
+      this._notify("error", "SOUNDSTAGE.SfxFailed", error.message);
+    } finally {
+      if (this.rendered) this.render();
+    }
+  }
+
+  async _onSfxStop(event, buttonId) {
+    const voices = (this.soundstage.sfxManager?.getActiveVoices?.() ?? []).filter((v) => v.buttonId === buttonId);
+    for (const voice of voices) {
+      await this.soundstage.sfxManager.stopInstance(voice.instanceId);
+    }
+    if (this.rendered) this.render();
   }
 
   async _onTabChange(event, tabId) {

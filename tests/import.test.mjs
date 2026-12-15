@@ -113,3 +113,33 @@ test("processBatch reports unknown operation types per item", async () => {
   const results = await importer.processBatch([{ type: "mystery" }]);
   assert.equal(results[0].status, "failed");
 });
+
+test("addAssetToSoundboard creates the default board and one SFX button per asset", async () => {
+  const { importer, store } = await setup();
+
+  const files = [{ name: "hit.ogg", size: 5, type: "audio/ogg" }];
+  const [imported] = await importer.importFiles(files);
+  assert.equal(imported.status, "registered");
+
+  const added = await importer.addAssetToSoundboard(imported.assetId);
+  assert.equal(added.success, true);
+  assert.equal(added.boardId, "default");
+  assert.equal(added.existing, false);
+
+  const catalog = store.getCatalog();
+  const board = catalog.soundboards.default;
+  assert.deepEqual(board.buttonIds, [added.buttonId]);
+  const button = catalog.sfxButtons[added.buttonId];
+  assert.equal(button.assetId, imported.assetId);
+  assert.equal(button.label, "hit");
+
+  // Adding the same asset again reuses the existing button.
+  const again = await importer.addAssetToSoundboard(imported.assetId);
+  assert.equal(again.success, true);
+  assert.equal(again.existing, true);
+  assert.equal(again.buttonId, added.buttonId);
+  assert.equal(store.getCatalog().soundboards.default.buttonIds.length, 1);
+
+  const missing = await importer.addAssetToSoundboard("nope");
+  assert.equal(missing.success, false);
+});

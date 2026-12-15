@@ -44,16 +44,30 @@
   <div class="ss-main">
     <aside class="ss-library-panel" data-library-panel>
       <div class="ss-panel-header">
-        <h2>Library</h2>
-        <input type="search" class="ss-search" placeholder="Search..." data-action="search" aria-label="Search library">
+        <h2>{{localize "SOUNDSTAGE.Library"}}</h2>
+        <input type="search" class="ss-search" placeholder="{{localize "SOUNDSTAGE.Search"}}" value="{{searchQuery}}" data-action="librarySearch" aria-label="{{localize "SOUNDSTAGE.Search"}}">
       </div>
-      <div class="ss-library-tabs">
-        <button type="button" class="ss-library-tab active" data-tab="tree">Folders</button>
-        <button type="button" class="ss-library-tab" data-tab="favorites">Favorites</button>
+      {{#if userIsGM}}
+      <div class="ss-library-import">
+        <label class="ss-btn ss-btn-small ss-import-label">
+          {{localize "SOUNDSTAGE.Import"}}
+          <input type="file" accept="audio/*" multiple data-ss-import hidden>
+        </label>
       </div>
+      {{/if}}
       <div class="ss-library-content">
-        <div class="ss-folder-tree" data-folder-tree>
-        </div>
+        <ul class="ss-asset-list" data-asset-list>
+          {{#each libraryAssets}}
+          <li class="ss-asset-row" data-asset-id="{{id}}">
+            <span class="ss-asset-name" title="{{name}}">{{name}}</span>
+            {{#if @root.userIsGM}}
+            <button type="button" class="ss-btn ss-btn-small" data-action="sfxAdd" data-asset-id="{{id}}" title="{{localize "SOUNDSTAGE.AddToSoundboard"}}" aria-label="{{localize "SOUNDSTAGE.AddToSoundboard"}}">+ SFX</button>
+            {{/if}}
+          </li>
+          {{else}}
+          <li class="ss-asset-empty">{{localize "SOUNDSTAGE.LibraryEmpty"}}</li>
+          {{/each}}
+        </ul>
       </div>
     </aside>
 
@@ -73,6 +87,17 @@
       <div class="ss-tab-panels">
         <div class="ss-tab-panel" role="tabpanel" data-tab-panel="sfx" {{#unless activeSfx}}hidden{{/unless}}>
           <div class="ss-sfx-grid" data-sfx-grid>
+            {{#each sfxButtons}}
+            <div class="ss-sfx-item {{#if playing}}playing{{/if}}" data-button-id="{{id}}">
+              <button type="button" class="ss-sfx-btn {{#if playing}}playing{{/if}}" data-action="sfxTrigger" data-button-id="{{id}}">
+                <span class="ss-sfx-name" title="{{label}}">{{label}}</span>
+                {{#if playing}}<span class="ss-sfx-state">{{localize "SOUNDSTAGE.Playing"}}</span>{{/if}}
+              </button>
+              <button type="button" class="ss-sfx-stop" data-action="sfxStop" data-button-id="{{id}}" title="{{localize "SOUNDSTAGE.Stop"}}" aria-label="{{localize "SOUNDSTAGE.Stop"}}">&#9632;</button>
+            </div>
+            {{else}}
+            <p class="ss-empty-hint">{{localize "SOUNDSTAGE.NoSfxButtons"}}</p>
+            {{/each}}
           </div>
         </div>
 

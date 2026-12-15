@@ -118,3 +118,36 @@ test("Soundstage registration helpers exist for scene controls", async () => {
   Soundstage.registerSceneControls({ tokens: { tools: playerTools } });
   assert.equal(playerTools.soundstageOpen, undefined);
 });
+
+test("_prepareContext exposes library assets and soundboard buttons with playing state", async () => {
+  globalThis.game.user = { id: "gm1", isGM: true };
+  const app = new ConsoleUI({
+    sessionCoordinator: {
+      getSessionState: () => ({ mode: "soundstage", gmMixerState: {}, boardState: {} }),
+      subscribeToPortraits: () => () => {}
+    },
+    worldStore: { getCatalog: () => ({ soundscapes: {} }) },
+    library: {
+      getAssets: ({ query }) => [{ id: "a1", name: query ? `Hit ${query}` : "Hit", categories: ["sfx"], tags: [] }],
+      getButtonsForBoard: (boardId) => (boardId === "default"
+        ? [{ id: "b1", label: "Hit", assetId: "a1" }, { id: "b2", label: "Miss", assetId: "a2" }]
+        : [])
+    },
+    sfxManager: {
+      getActiveVoices: () => [{ instanceId: "v1", buttonId: "b1" }]
+    }
+  });
+  await app.initialize();
+
+  const context = await app._prepareContext({});
+  assert.equal(context.boardId, "default");
+  assert.equal(context.libraryAssets.length, 1);
+  assert.equal(context.libraryAssets[0].id, "a1");
+
+  const playing = context.sfxButtons.find((b) => b.id === "b1");
+  const idle = context.sfxButtons.find((b) => b.id === "b2");
+  assert.equal(playing.playing, true);
+  assert.equal(playing.instances, 1);
+  assert.equal(idle.playing, false);
+  assert.equal(idle.instances, 0);
+});

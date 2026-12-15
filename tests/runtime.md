@@ -11,6 +11,17 @@
 3. Abrir `game.modules.get("soundstage")` e verificar: módulo ativo, settings `catalog`, `permissionPolicy`, `userLayout`, `userFavorites`, `personalMix`, `consoleState`, `audioMasterGain`, `enableNativeFallback`.
 4. Observar mensagens de console do módulo: `Settings registered`, `Module initialized`, `Ready`, `ConsoleUI initialized`.
 
+## Fluxo mínimo de SFX (RF01 — reteste após Runtime Feedback 01)
+
+1. Abrir a janela: título deve mostrar **Soundstage** (não a chave `SOUNDSTAGE.ConsoleTitle`); abas devem exibir **SFX / Ambience / Music**.
+2. Biblioteca (painel esquerdo): clicar em **Importar áudio**, escolher um arquivo curto (ogg/mp3). Esperado: notificação de importação, item na lista.
+3. No item importado, clicar em **+ SFX**. Esperado: o botão aparece na grade da aba SFX.
+4. Clicar no botão da grade. Esperado: som audível no cliente; estado "Tocando" visível.
+5. Clicar no botão **■** do item (ou em STOP ALL). Esperado: som interrompido e estado volta a ocioso.
+6. Clicar duas vezes rápido no mesmo botão: esperado sobreposição de duas instâncias; o ■ encerra as instâncias do botão.
+
+Registrar qualquer erro do console do navegador junto ao resultado.
+
 ## F1 — Janela e acesso
 
 1. Selecionar ferramenta de tokens; confirmar tool "Abrir Soundstage" (`soundstageOpen`) visível para GM e ausente para jogador.

@@ -775,3 +775,210 @@
 .soundstage ::-webkit-scrollbar-thumb:hover {
   background: var(--ss-text-muted);
 }
+
+/* Header helpers */
+.ss-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ss-header-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ss-btn,
+.ss-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--ss-border);
+  border-radius: var(--ss-radius);
+  background: var(--ss-bg);
+  color: var(--ss-text);
+  cursor: pointer;
+  transition: var(--ss-transition);
+}
+
+.ss-btn:hover,
+.ss-btn-icon:hover {
+  background: var(--ss-surface-hover);
+  border-color: var(--ss-text-muted);
+}
+
+.ss-btn.active {
+  border-color: var(--ss-sfx);
+  color: var(--ss-sfx);
+}
+
+.ss-btn-small {
+  font-size: 11px;
+  padding: 2px 6px;
+}
+
+.ss-btn-icon {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}
+
+/* Main layout can shrink inside the ApplicationV2 window-content flex column */
+.ss-main {
+  min-height: 0;
+}
+
+/* Tabs (Director Console) */
+.ss-tab-bar {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 8px 12px 0;
+  border-bottom: 1px solid var(--ss-border);
+}
+
+.ss-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: var(--ss-radius) var(--ss-radius) 0 0;
+  background: transparent;
+  color: var(--ss-text-muted);
+  cursor: pointer;
+}
+
+.ss-tab-btn:hover {
+  color: var(--ss-text);
+  background: var(--ss-surface-hover);
+}
+
+.ss-tab-btn.active {
+  color: var(--ss-text);
+  background: var(--ss-surface);
+  border-color: var(--ss-border);
+}
+
+.ss-tab-panels {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+}
+
+.ss-tab-panel {
+  min-height: 0;
+}
+
+.ss-empty-hint {
+  color: var(--ss-text-muted);
+  font-style: italic;
+}
+
+/* Library import and asset list (minimal test flow) */
+.ss-library-import {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ss-border);
+}
+
+.ss-import-label {
+  width: 100%;
+  cursor: pointer;
+}
+
+.ss-asset-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 8px;
+  overflow: auto;
+  flex: 1;
+}
+
+.ss-asset-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: var(--ss-radius);
+}
+
+.ss-asset-row:hover {
+  background: var(--ss-surface-hover);
+}
+
+.ss-asset-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ss-asset-empty {
+  color: var(--ss-text-muted);
+  font-style: italic;
+  padding: 8px 6px;
+}
+
+/* SFX grid items (trigger + stop) */
+.ss-sfx-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ss-sfx-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.ss-sfx-state {
+  font-size: 11px;
+  color: var(--ss-sfx);
+}
+
+.ss-sfx-stop {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  line-height: 18px;
+  border: 1px solid var(--ss-border);
+  border-radius: var(--ss-radius);
+  background: var(--ss-bg);
+  color: var(--ss-text);
+  cursor: pointer;
+}
+
+.ss-sfx-stop:hover {
+  border-color: var(--ss-danger);
+  color: var(--ss-danger);
+}
+
+/* Footer */
+.ss-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+  padding: 8px 12px;
+  background: var(--ss-surface);
+  border-top: 1px solid var(--ss-border);
+}
+
+.ss-status-badge.edit-unlocked {
+  color: var(--ss-success);
+  border-color: var(--ss-success);
+}

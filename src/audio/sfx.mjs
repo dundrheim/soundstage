@@ -16,6 +16,16 @@ export class SFXManager {
     this.permissionManager = permissionManager;
     this.soundstage = soundstage;
     this._activeVoices = new Map(); // instanceId -> { buttonId, generation }
+    /** Optional listener invoked when active SFX state changes (UI refresh). */
+    this.onChange = null;
+  }
+
+  _notifyChange() {
+    try {
+      this.onChange?.();
+    } catch (error) {
+      console.warn("Soundstage | SFX onChange listener failed:", error);
+    }
   }
 
   /**
@@ -64,9 +74,11 @@ export class SFXManager {
       });
       this.audioEngine.onEnded(voice.instanceId, () => {
         this._activeVoices.delete(voice.instanceId);
+        this._notifyChange();
       });
 
       await this.audioEngine.play(voice.instanceId);
+      this._notifyChange();
 
       // If collective, broadcast impulse (impulses are ephemeral; state is not persisted)
       if (origin === "collective" && this.soundstage?.sessionTransport) {
@@ -75,7 +87,8 @@ export class SFXManager {
           buttonId,
           assetId: asset.id,
           locator: asset.locator,
-          generation: voice.generation
+          generation: voice.generation,
+          senderId: game.user?.id ?? null
         });
       }
 
@@ -93,6 +106,10 @@ export class SFXManager {
   async handleImpulse(impulse) {
     if (!impulse || impulse.generation !== this.audioEngine.generation) {
       // Obsolete generation, discard (K03: Stop All / Native invalidated it)
+      return;
+    }
+    if (impulse.senderId && impulse.senderId === game.user?.id) {
+      // The originating client already played this SFX locally.
       return;
     }
 
@@ -113,9 +130,11 @@ export class SFXManager {
       });
       this.audioEngine.onEnded(voice.instanceId, () => {
         this._activeVoices.delete(voice.instanceId);
+        this._notifyChange();
       });
 
       await this.audioEngine.play(voice.instanceId);
+      this._notifyChange();
     } catch (error) {
       console.error("Soundstage | Failed to play collective SFX:", error);
     }
@@ -129,6 +148,7 @@ export class SFXManager {
   async stopInstance(instanceId) {
     await this.audioEngine.stop(instanceId);
     this._activeVoices.delete(instanceId);
+    this._notifyChange();
   }
 
   /**
@@ -139,6 +159,7 @@ export class SFXManager {
     const toStop = Array.from(this._activeVoices.keys());
     await Promise.all(toStop.map(id => this.audioEngine.stop(id)));
     this._activeVoices.clear();
+    this._notifyChange();
   }
 
   /**

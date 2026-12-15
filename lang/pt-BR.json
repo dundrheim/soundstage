@@ -1,29 +1,70 @@
 {
-  "soundstage.settings.catalog.name": "Catálogo de Áudio",
-  "soundstage.settings.catalog.hint": "Catálogo de assets, pastas e configurações por mundo.",
-  "soundstage.settings.permissionPolicy.name": "Política de Permissões",
-  "soundstage.settings.permissionPolicy.hint": "Regras de permissão por usuário e ação.",
-  "soundstage.settings.userLayout.name": "Layout do Usuário",
-  "soundstage.settings.userLayout.hint": "Preferências visuais da console.",
-  "soundstage.settings.userFavorites.name": "Favoritos do Usuário",
-  "soundstage.settings.userFavorites.hint": "Lista de IDs de assets favoritos.",
-  "soundstage.settings.personalMix.name": "Mix Pessoal",
-  "soundstage.settings.personalMix.hint": "Ganhos locais de Master, SFX, Ambience, Music e mute.",
-  "soundstage.settings.consoleState.name": "Estado da Console",
-  "soundstage.settings.consoleState.hint": "Estado minimizado e mini-player.",
-  "soundstage.settings.audioMasterGain.name": "Ganho Mestre Global",
-  "soundstage.settings.audioMasterGain.hint": "Ganho global aplicado a todas as vozes.",
-  "soundstage.settings.enableNativeFallback.name": "Permitir Fallback Nativo",
-  "soundstage.settings.enableNativeFallback.hint": "Permite alternar para o modo nativo.",
-  "soundstage.console.title": "Soundstage",
-  "soundstage.console.tab.sfx": "SFX",
-  "soundstage.console.tab.ambience": "Ambiente",
-  "soundstage.console.tab.music": "Música",
-  "soundstage.console.stopall": "PARAR TUDO",
-  "soundstage.console.edit.unlock": "Desbloquear Edição",
-  "SOUNDSTAGE.OpenConsole": "Abrir Soundstage",
-  "SOUNDSTAGE.ConsoleTitle": "Soundstage",
-  "SOUNDSTAGE.TabSfx": "SFX",
-  "SOUNDSTAGE.TabAmbience": "Ambiente",
-  "SOUNDSTAGE.TabMusic": "Música"
+  "SOUNDSTAGE": {
+    "ConsoleTitle": "Soundstage",
+    "OpenConsole": "Abrir Soundstage",
+    "TabSfx": "SFX",
+    "TabAmbience": "Ambience",
+    "TabMusic": "Music",
+    "Import": "Importar áudio",
+    "LibraryEmpty": "Nenhum áudio na biblioteca",
+    "AddToSoundboard": "Adicionar ao Soundboard",
+    "NoSfxButtons": "Nenhum botão no Soundboard. Importe um arquivo e adicione-o.",
+    "Playing": "Tocando",
+    "Stop": "Parar",
+    "ImportDone": "Importação concluída",
+    "ImportFailed": "Falha ao importar",
+    "AddDone": "Adicionado ao Soundboard",
+    "AddFailed": "Não foi possível adicionar ao Soundboard",
+    "SfxFailed": "Falha ao disparar SFX",
+    "Library": "Biblioteca",
+    "Search": "Buscar..."
+  },
+  "soundstage": {
+    "settings": {
+      "catalog": {
+        "name": "Catálogo de Áudio",
+        "hint": "Catálogo de assets, pastas e configurações por mundo."
+      },
+      "permissionPolicy": {
+        "name": "Política de Permissões",
+        "hint": "Regras de permissão por usuário e ação."
+      },
+      "userLayout": {
+        "name": "Layout do Usuário",
+        "hint": "Preferências visuais da console."
+      },
+      "userFavorites": {
+        "name": "Favoritos do Usuário",
+        "hint": "Lista de IDs de assets favoritos."
+      },
+      "personalMix": {
+        "name": "Mix Pessoal",
+        "hint": "Ganhos locais de Master, SFX, Ambience, Music e mute."
+      },
+      "consoleState": {
+        "name": "Estado da Console",
+        "hint": "Estado minimizado e mini-player."
+      },
+      "audioMasterGain": {
+        "name": "Ganho Mestre Global",
+        "hint": "Ganho global aplicado a todas as vozes."
+      },
+      "enableNativeFallback": {
+        "name": "Permitir Fallback Nativo",
+        "hint": "Permite alternar para o modo nativo."
+      }
+    },
+    "console": {
+      "title": "Soundstage",
+      "tab": {
+        "sfx": "SFX",
+        "ambience": "Ambiente",
+        "music": "Música"
+      },
+      "stopall": "PARAR TUDO",
+      "edit": {
+        "unlock": "Desbloquear Edição"
+      }
+    }
+  }
 }

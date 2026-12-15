@@ -114,11 +114,20 @@ export const Soundstage = {
     this.sessionTransport.registerListeners();
     this.consoleUI.initialize();
 
-    // Keep the local mixer informed of the collective (GM) mixer state.
+    // Keep the local mixer informed of the collective (GM) mixer state and play remote SFX impulses.
     this.playerMixer.syncCollectiveMix(this.sessionCoordinator.getSessionState()?.gmMixerState);
     this.sessionCoordinator.subscribeToPortraits((state) => {
+      if (state?.type === "impulse") {
+        this.sfxManager.handleImpulse(state.payload);
+        return;
+      }
       if (state?.gmMixerState) this.playerMixer.syncCollectiveMix(state.gmMixerState);
     });
+
+    // Refresh the console when the local SFX state changes (start/end/stop).
+    this.sfxManager.onChange = () => {
+      if (this.consoleUI?.rendered) this.consoleUI.render();
+    };
 
     console.log('Soundstage | Ready');
   },

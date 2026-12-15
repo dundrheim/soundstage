@@ -86,3 +86,16 @@ Sem release. Implementação funcional para provas E0–E2.
 - Retorno `SS-HO-20261215-003`; `SS-HO-20261214-002` movido para `docs/history/SS-HO-20261214-002/`.
 
 Sem release.
+
+## 15/12/2026 · Runtime Feedback 01 — renderização do console e fluxo mínimo de SFX (branch: soundstage-premium)
+
+- Registrada em `docs/evidence/E0.md` a evidência `SS-RT-01` (relato/captura da usuária): módulo ativado e janela aberta no Foundry 14.371; não comprova áudio.
+- Corrigido `lang/pt-BR.json`: chaves planas com pontos não resolviam via `getProperty` (título `SOUNDSTAGE.ConsoleTitle`, rótulos de abas e nomes de settings); JSON reescrito com objetos aninhados.
+- `styles/soundstage.css`: regras mínimas para `.ss-tab-bar`, `.ss-tab-btn`, `.ss-tab-panels`, `.ss-tab-panel`, `.ss-title`, `.ss-header-right`, `.ss-btn*`, `.ss-footer`, lista da biblioteca e itens SFX (sem redesign).
+- `src/ui/console.mjs` + `templates/console.hbs`: biblioteca com busca e lista de assets; importação por `input file` (GM); botão "+ SFX"; grade SFX com disparar/parar e estado "Tocando"; ações `sfxTrigger`/`sfxStop`/`sfxAdd`.
+- `src/world/import.mjs`: `addAssetToSoundboard` cria/reutiliza soundboard `default` e botão para o asset, persiste e reindexa.
+- `src/audio/sfx.mjs`: `onChange` para refresh da UI; impulso com `senderId` (remetente ignora o próprio eco); `src/main.mjs` assina impulsos e atualiza o console.
+- Testes: `i18n.test.mjs`, `template.test.mjs` (Handlebars do Foundry), `sfx.test.mjs`, casos novos em `console.test.mjs`/`import.test.mjs` — **53 testes, 53 pass**.
+- `tests/runtime.md`: roteiro do fluxo mínimo RF01 para reteste.
+
+Sem release.

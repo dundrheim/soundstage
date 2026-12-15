@@ -202,6 +202,53 @@ export class ImportManager {
     return results;
   }
 
+  /**
+   * Make an already registered asset available on a soundboard as a new SFX button.
+   * Minimal test flow (RF01): import -> soundboard -> trigger. Reuses an existing button
+   * for the same asset on the same board instead of duplicating it.
+   * @param {string} assetId
+   * @param {Object} [options] {boardId="default", label, groupId}
+   * @returns {Promise<{success: boolean, boardId?: string, buttonId?: string, existing?: boolean, error?: string}>}
+   */
+  async addAssetToSoundboard(assetId, options = {}) {
+    const catalog = this.worldStore.getCatalog();
+    const asset = catalog.assets[assetId];
+    if (!asset) return { success: false, error: "Asset not found" };
+
+    const boardId = options.boardId || "default";
+    const board = catalog.soundboards[boardId] ?? {
+      id: boardId,
+      name: "Default",
+      buttonIds: [],
+      groups: {}
+    };
+    board.buttonIds = [...(board.buttonIds ?? [])];
+
+    const existingButtonId = board.buttonIds.find(
+      (id) => catalog.sfxButtons[id]?.assetId === assetId
+    );
+    if (existingButtonId) {
+      catalog.soundboards[boardId] = board;
+      return { success: true, boardId, buttonId: existingButtonId, existing: true };
+    }
+
+    const buttonId = this.worldStore.generateId("button");
+    catalog.sfxButtons[buttonId] = {
+      id: buttonId,
+      assetId,
+      label: options.label || asset.name,
+      groupId: options.groupId ?? null,
+      presentation: null
+    };
+    board.buttonIds.push(buttonId);
+    catalog.soundboards[boardId] = board;
+
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+
+    return { success: true, boardId, buttonId, existing: false };
+  }
+
   async _saveCatalog() {
     const catalog = this.worldStore.getCatalog();
     const result = await this.worldStore.saveCatalog(catalog, catalog.revision);
