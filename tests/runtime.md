@@ -84,6 +84,21 @@ node tests/e2e/soundstage.visual.mjs
 - Valida abas dentro da barra sem truncamento, Stop All visível, primeiro tile SFX totalmente visível e ausência de overflow horizontal em 900×600, 720×520 e 1100×700.
 - Saída: JSON com `ok`, `shots`, `metrics`, `errors`; `exit=1` se falhar ou houver erro de console.
 
+## Multicliente (RF04)
+
+Script reutilizável: `tests/e2e/soundstage.multiplayer.mjs` (dois contextos Playwright independentes no mundo dev: GM `TestBotGM` + jogador `TestBotPlayer`, senha vazia).
+
+```bash
+node tests/e2e/soundstage.multiplayer.mjs
+# opcional: SOUNDSTAGE_GM, SOUNDSTAGE_PLAYER, SOUNDSTAGE_PASSWORD, SOUNDSTAGE_URL,
+#           SOUNDSTAGE_PLAYWRIGHT, SOUNDSTAGE_HEADFUL=1
+```
+
+- Garante um botão SFX de fixture sintética (`ss-rf04-tone-10s`) no catálogo dev; restaura `permissionPolicy`, mixer e suspensão em `finally`.
+- Cobre: eleição do coordenador e retrato inicial; volume GM→jogador; fluidez do arraste do fader com propagação do valor final; mute/unmute sem parar voz; SFX simultâneo/sobreposto nos dois clientes com timestamps de broadcast/recebimento; Stop All nos dois clientes + suspensão + rejeição de impulse com `stopEpoch` antigo; negação de gatilho/comando/impulse não autorizados; falsificação de autoria (envelope e payload) rejeitada pelo `senderId` atestado do servidor; concessão granular e revogação; `commandId` duplicado e rajada concorrente; `impulseId` duplicado; reload/reconexão do jogador sem reexecutar SFX antigo; reconexão de socket offline/online; reload do coordenador como nova sessão.
+- Saída: JSON com `steps`, `latencySummary`, `errors` (mensagens de desconexão intencional do cenário offline ficam em `expectedOfflineErrors`), `audibility`; `exit=1` em falha ou erro inesperado.
+- Limite: mede estado observável do motor/UI e timestamps de página no mesmo host com dois clientes headless competindo por CPU (não é tolerância Q-11). Não comprova audibilidade física; não exercita failover com dois GMs controlados nem Ambience/Music.
+
 ## Registro de resultado
 
 Preencher em `docs/evidence/E0.md` (status `Pending` · `Partial` · `Failed` · `Verified`, com causa). Não carimbar tolerâncias Q-11 sem decisão de produto.

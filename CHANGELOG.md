@@ -132,3 +132,14 @@ Sem release.
 - Evidência RF04 registrada em `docs/evidence/E0.md`; `tests/runtime.md` e `PROJECT_CONTEXT.md` atualizados. Sem alteração visual (CSS/template preservados) e sem mudança no motor de áudio.
 
 Sem release.
+
+## 15/12/2026 · RF04 — Multiplayer Foundation (branch: soundstage-premium)
+
+- Transporte: em 14.371 o servidor anexa o id autenticado do socket como segundo argumento de eventos `module.*` (`handleCustomSocket`). `SessionTransport` passou a repassar esse `senderId` atestado e o coordenador usa apenas ele como autor; antes `payload.userId` era forjável. Respostas só são aceitas do coordenador esperado; `commandId` é preservado para deduplicação em retentativa.
+- Coordenador: validação de autoria forjada (`Author mismatch`), fila serializada de comandos e deduplicação concorrente, broadcast único por comando (sem broadcasts aninhados durante `_applyCommand`), eleição do coordenador em `userConnected`/`updateUser` com `mandateRevision`, portrait só do coordenador atestado, sincronização de retrato em `ready`/troca de mandato/evento `connect`, sanitização de mixer, `stopEpoch` em Stop All e validação de permissão/dedup de impulses.
+- SFX/motor: gatilho sem permissão rejeitado (sem fallback local), prévia só do GM, impulse resolve asset pelo catálogo local e valida `stopEpoch`/permissão do remetente; invalidação de geração centralizada na transição de `stopEpoch` (`main.mjs`), garantindo parada de vozes coletivas nos clientes remotos.
+- Console: render serializado com re-render quando a assinatura estrutural muda durante um render em voo; corrigiu corrida em Stop All em que o botão **Release Suspension** não aparecia.
+- E2E multicliente reutilizável `tests/e2e/soundstage.multiplayer.mjs` (GM + jogador em contextos Playwright independentes): **17/17, exit 0**, cobrindo reprodução simultânea/sobreposta, volume, mute, Stop All, permissões/falsificação, duplicatas/rajada, reload/reconexão e fluidez dos sliders. Unitários **66/66**; E2E single-client **17/17**; visual **ok=true (7 shots)**.
+- Evidência RF04 em `docs/evidence/E0.md` (Runtime Feedback 05), nota no ADR 02, `tests/runtime.md` e `PROJECT_CONTEXT.md`. Audibilidade não comprovada; Q-07/Q-11 permanecem abertas.
+
+Sem release.

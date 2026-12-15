@@ -2,7 +2,7 @@
 
 Projeto de módulo independente para Foundry VTT v14. O GM prepara uma biblioteca por mundo e dirige efeitos, ambientes em camadas e música em uma console flutuante. A primeira versão pública pretendida inclui Soundscapes, automações, alternância com a gestão nativa e mixers individuais.
 
-**E0 parcial · 15/12/2026.** Há manifesto v14, código modular preliminar, 56 testes Node, E2E Playwright real (14/14 etapas) e evidências com screenshots em [docs/evidence/E0.md](docs/evidence/E0.md). O fluxo mínimo SFX (importar → adicionar ao Soundboard → tocar/sobrepor → parar; volume, mute, Stop All, persistência) foi validado em runtime no mundo de desenvolvimento. Audibilidade, multicliente e os canais Ambience/Music ainda não estão validados; não há release nem pacote publicável. Próxima etapa: revisar o [retorno ao Game Design Studio](DESIGN_HANDOFF.md) e continuar o recorte de E0/E1.
+**E0 parcial · 15/12/2026.** Há manifesto v14, código modular preliminar, 66 testes Node, E2E Playwright real single-client (17/17), E2E multicliente GM+jogador (17/17), captura visual e evidências em [docs/evidence/E0.md](docs/evidence/E0.md). O fluxo mínimo SFX (importar → adicionar ao Soundboard → tocar/sobrepor → parar; volume, mute, Stop All, persistência) e a fundação multicliente SFX (propagação de volume/mute/Stop All, permissões com autor atestado pelo servidor, duplicatas e reconexão) foram validados em runtime no mundo de desenvolvimento. Audibilidade física, failover com dois GMs e os canais Ambience/Music ainda não estão validados; Q-07/Q-11 seguem abertas e não há release nem pacote publicável. Próxima etapa: decidir Q-07/Q-11 e continuar o recorte de E0/E1.
 
 ## Guia de leitura
 
