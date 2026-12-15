@@ -48,6 +48,7 @@ function setup() {
 test("coordinator processes a GM command, updates state and broadcasts a portrait", async () => {
   const { coordinator, transport } = setup();
   await coordinator.initialize();
+  const broadcastsBefore = transport.broadcasts.length;
 
   const result = await coordinator.submitCommand({
     type: "setMixerState",
@@ -59,7 +60,7 @@ test("coordinator processes a GM command, updates state and broadcasts a portrai
   assert.equal(state.gmMixerState.master, 0.8);
   assert.equal(state.gmMixerState.music, 0.4);
   assert.equal(state.gmMixerState.sfx, 1);
-  assert.equal(transport.broadcasts.length, 1);
+  assert.equal(transport.broadcasts.length, broadcastsBefore + 1);
 });
 
 test("commands are checked against the author, not the coordinator", async () => {
@@ -127,7 +128,10 @@ test("_handleCommand rejects unknown users and processes known senders", async (
   const emitted = [];
   globalThis.game.socket.emit = (channel, payload) => emitted.push({ channel, payload });
 
-  await coordinator._handleCommand({ commandId: "c-1", userId: "ghost", payload: { type: "stopAll" } });
+  await coordinator._handleCommand(
+    { commandId: "c-1", userId: "ghost", payload: { type: "stopAll" } },
+    "ghost"
+  );
   assert.equal(emitted[0].payload.type, "response");
   assert.equal(emitted[0].payload.payload.error, "Invalid sender");
 
@@ -136,10 +140,92 @@ test("_handleCommand rejects unknown users and processes known senders", async (
     userId: "gm1",
     timestamp: 1,
     payload: { type: "setMixer", channel: "sfx", value: 0.3 }
-  });
+  }, "gm1");
   assert.equal(emitted[1].payload.payload.success, true);
   assert.equal(coordinator.getSessionState().gmMixerState.sfx, 0.3);
   assert.ok(transport.handlers.command);
+});
+
+test("attested sender overrides forged payload authorship (spoofing rejected)", async () => {
+  const { coordinator } = setup();
+  await coordinator.initialize();
+  const emitted = [];
+  globalThis.game.socket.emit = (channel, payload) => emitted.push({ channel, payload });
+  const before = coordinator.getSessionState().gmMixerState.master;
+
+  // Player claims GM authorship in both the envelope and the payload.
+  await coordinator._handleCommand({
+    commandId: "forged-1",
+    userId: "gm1",
+    payload: {
+      type: "setMixerState",
+      authorId: "gm1",
+      gmMixerState: { master: 0.1, sfx: 0.1, ambience: 1, music: 1, mute: false }
+    }
+  }, "player1");
+
+  assert.equal(emitted[0].payload.payload.success, false);
+  assert.equal(emitted[0].payload.payload.error, "Author mismatch");
+  assert.equal(coordinator.getSessionState().gmMixerState.master, before);
+
+  // Without claiming another author, the player is still denied by policy.
+  await coordinator._handleCommand({
+    commandId: "forged-2",
+    userId: "gm1",
+    payload: { type: "setMixerState", gmMixerState: { master: 0.2, sfx: 1, ambience: 1, music: 1, mute: false } }
+  }, "player1");
+  assert.equal(emitted[1].payload.payload.success, false);
+  assert.equal(emitted[1].payload.payload.error, "Permission denied");
+  assert.equal(coordinator.getSessionState().gmMixerState.master, before);
+});
+
+test("concurrent duplicate commandIds are processed once", async () => {
+  const { coordinator, calls } = setup();
+  await coordinator.initialize();
+  const command = { type: "stopAll", commandId: "dup-concurrent", authorId: "gm1" };
+
+  const [first, second] = await Promise.all([
+    coordinator.submitCommand(command),
+    coordinator.submitCommand(command)
+  ]);
+
+  assert.equal(calls.filter(([name]) => name === "stopAll").length, 1);
+  assert.ok(first.success && second.success);
+  assert.ok(first.deduplicated === true || second.deduplicated === true);
+  assert.equal(coordinator.getSessionState().stopEpoch, 1);
+});
+
+test("stopAll increments the session stopEpoch", async () => {
+  const { coordinator, director } = setup();
+  await coordinator.initialize();
+  // Mirror SoundscapeDirector.stopAll, which calls updateSessionState and replaces the object.
+  director.stopAll = async () => {
+    const state = coordinator.getSessionState();
+    state.suspended = true;
+    coordinator.updateSessionState(state);
+    return { success: true };
+  };
+  const before = coordinator.getSessionState().stopEpoch;
+  await coordinator.submitCommand({ type: "stopAll", authorId: "gm1" });
+  assert.equal(coordinator.getSessionState().stopEpoch, before + 1);
+  assert.equal(coordinator.getSessionState().suspended, true);
+});
+
+test("impulses from unknown or unauthorized senders are ignored and deduplicated", async () => {
+  const { coordinator } = setup();
+  await coordinator.initialize();
+  const seen = [];
+  coordinator.subscribeToPortraits((state) => { if (state?.type === "impulse") seen.push(state); });
+  const payload = { type: "sfx", buttonId: "b1", assetId: "a1" };
+
+  coordinator._handleImpulse({ impulseId: "i-unknown", payload }, "ghost");
+  coordinator._handleImpulse({ impulseId: "i-player", payload }, "player1");
+  assert.equal(seen.length, 0);
+
+  coordinator._handleImpulse({ impulseId: "i-gm", payload }, "gm1");
+  coordinator._handleImpulse({ impulseId: "i-gm", payload }, "gm1");
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].senderId, "gm1");
 });
 
 test("coordinator notifies local portrait subscribers after applying a command", async () => {
@@ -162,13 +248,63 @@ test("_handlePortrait deep-merges session state from the coordinator", async () 
     ...coordinator._sessionState,
     gmMixerState: { master: 1, sfx: 1, ambience: 1, music: 1, mute: false }
   };
+  const coordinatorId = coordinator.getCoordinatorId();
   coordinator._handlePortrait({
-    coordinatorId: coordinator.getCoordinatorId(),
+    coordinatorId,
     payload: { gmMixerState: { music: 0.2 }, suspended: true }
-  });
+  }, coordinatorId);
 
   const state = coordinator.getSessionState();
   assert.equal(state.gmMixerState.music, 0.2);
   assert.equal(state.gmMixerState.sfx, 1);
   assert.equal(state.suspended, true);
+});
+
+test("portrait from a non-coordinator sender is ignored", async () => {
+  const { coordinator } = setup();
+  await coordinator.initialize();
+  const coordinatorId = coordinator.getCoordinatorId();
+  const before = coordinator.getSessionState().gmMixerState.music;
+
+  coordinator._handlePortrait({
+    coordinatorId,
+    payload: { gmMixerState: { music: 0.1 } }
+  }, "player1");
+
+  assert.equal(coordinator.getSessionState().gmMixerState.music, before);
+});
+
+test("mixer state sanitizes unknown keys and clamps values", async () => {
+  const { coordinator } = setup();
+  await coordinator.initialize();
+  const result = await coordinator.submitCommand({
+    type: "setMixerState",
+    authorId: "gm1",
+    gmMixerState: { master: 9, sfx: -3, bogus: 1, mute: "yes" }
+  });
+  assert.equal(result.success, true);
+  const mixer = coordinator.getSessionState().gmMixerState;
+  assert.equal(mixer.master, 1);
+  assert.equal(mixer.sfx, 0);
+  assert.equal(mixer.mute, true);
+  assert.equal(mixer.bogus, undefined);
+});
+
+test("mandate change increments revision and broadcasts; losing mandate requests portrait", async () => {
+  const { coordinator, transport } = setup();
+  await coordinator.initialize();
+  const initialRevision = coordinator.getSessionState().mandateRevision;
+  const broadcastsBefore = transport.broadcasts.length;
+
+  // Another GM becomes activeGM -> this client loses the mandate.
+  globalThis.game.users.activeGM = globalThis.game.users.get("player1");
+  coordinator._determineCoordinator();
+  assert.equal(coordinator.isCoordinator(), false);
+
+  // Restore mandate -> becomes coordinator, bumps revision and broadcasts.
+  globalThis.game.users.activeGM = globalThis.game.users.get("gm1");
+  coordinator._determineCoordinator();
+  assert.equal(coordinator.isCoordinator(), true);
+  assert.equal(coordinator.getSessionState().mandateRevision, initialRevision + 1);
+  assert.equal(transport.broadcasts.length, broadcastsBefore + 1);
 });

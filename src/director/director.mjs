@@ -181,8 +181,8 @@ export class SoundscapeDirector {
       this.coordinator.updateSessionState(sessionState);
     }
 
-    // Invalidate audio generation
-    this.sfxManager.audioEngine.invalidateGeneration();
+    // Audio generation invalidation is driven by the coordinator stopEpoch transition (main.mjs),
+    // so the coordinator and remote clients advance exactly once and stay in sync.
   }
 
   /**

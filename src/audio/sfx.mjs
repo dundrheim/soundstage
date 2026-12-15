@@ -45,15 +45,24 @@ export class SFXManager {
       return { success: false, error: "Asset not found" };
     }
 
-    // Check permission for collective playback
-    const canPlay = this.permissionManager.can(
+    // Preview is GM-only (R-09) and stays out of the collective state.
+    if (options.isPreview && !game.user?.isGM) {
+      return { success: false, error: "Permission denied" };
+    }
+
+    // Permission is evaluated for the acting user; a denied collective trigger is rejected (it
+    // must not silently degrade into a local-only playback — R-26 / AC-15).
+    const canPlay = options.isPreview || this.permissionManager.can(
       game.user.id,
       "play",
       "sfx",
       buttonId
     );
+    if (!canPlay) {
+      return { success: false, error: "Permission denied" };
+    }
 
-    const origin = options.isPreview ? "preview" : (canPlay ? "collective" : "local");
+    const origin = options.isPreview ? "preview" : "collective";
 
     try {
       const voice = await this.audioEngine.createVoice({
@@ -80,14 +89,18 @@ export class SFXManager {
       await this.audioEngine.play(voice.instanceId);
       this._notifyChange();
 
-      // If collective, broadcast impulse (impulses are ephemeral; state is not persisted)
+      // If collective, broadcast impulse (impulses are ephemeral; state is not persisted).
+      // `stopEpoch` ties the impulse to the session stop generation so receivers discard impulses
+      // issued before a Stop All. The server appends the attested sender id on delivery.
       if (origin === "collective" && this.soundstage?.sessionTransport) {
+        const session = this.soundstage?.sessionCoordinator?.getSessionState?.();
         this.soundstage.sessionTransport.broadcastImpulse({
           type: "sfx",
           buttonId,
           assetId: asset.id,
           locator: asset.locator,
           generation: voice.generation,
+          stopEpoch: Number(session?.stopEpoch) || 0,
           senderId: game.user?.id ?? null
         });
       }
@@ -103,20 +116,46 @@ export class SFXManager {
    * @param {Object} impulse
    * @returns {Promise<void>}
    */
-  async handleImpulse(impulse) {
-    if (!impulse || impulse.generation !== this.audioEngine.generation) {
-      // Obsolete generation, discard (K03: Stop All / Native invalidated it)
+  async handleImpulse(impulse, attestedSenderId = null) {
+    if (!impulse) return;
+
+    const senderId = attestedSenderId ?? impulse.senderId ?? null;
+    const session = this.soundstage?.sessionCoordinator?.getSessionState?.() ?? null;
+
+    if (session && impulse.stopEpoch !== undefined) {
+      // Session-level stop generation (survives client restarts and is synced via portrait).
+      if (Number(impulse.stopEpoch) !== (Number(session.stopEpoch) || 0)) return;
+    } else if (impulse.generation !== undefined && impulse.generation !== this.audioEngine.generation) {
+      // Fallback for callers without session state: obsolete local generation (K03).
       return;
     }
-    if (impulse.senderId && impulse.senderId === game.user?.id) {
+
+    if (senderId && senderId === game.user?.id) {
       // The originating client already played this SFX locally.
       return;
     }
 
+    // Defense in depth: the attested sender must be allowed to play this button.
+    if (senderId && this.permissionManager?.can && !this.permissionManager.can(senderId, "play", "sfx", impulse.buttonId ?? impulse.assetId ?? null)) {
+      return;
+    }
+
+    // Resolve the asset from the local catalog when a button id is present (do not trust a
+    // locator supplied by the sender). Fall back to explicit asset/locator for direct callers.
+    let asset = null;
+    if (impulse.buttonId) {
+      const button = this.library.getButton?.(impulse.buttonId);
+      if (button?.assetId) asset = this.library.getAsset?.(button.assetId) ?? null;
+    }
+    if (!asset && impulse.assetId) asset = this.library.getAsset?.(impulse.assetId) ?? null;
+    const assetId = asset?.id ?? impulse.assetId ?? null;
+    const locator = asset?.locator ?? impulse.locator ?? null;
+    if (!locator) return;
+
     try {
       const voice = await this.audioEngine.createVoice({
-        assetId: impulse.assetId,
-        locator: impulse.locator,
+        assetId,
+        locator,
         origin: "collective",
         channel: "sfx",
         loop: false,

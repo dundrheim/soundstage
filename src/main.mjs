@@ -48,6 +48,7 @@ export const Soundstage = {
   miniPlayerUI: null,
   playerMixerUI: null,
   _initialized: false,
+  _lastStopEpoch: 0,
 
   async init() {
     if (this._initialized) return;
@@ -132,20 +133,35 @@ export const Soundstage = {
     await this._ensureTranslations();
 
     await this.worldStore.loadCatalog();
+    // Socket listeners must exist before the coordinator asks for/receives the initial portrait.
+    this.sessionTransport.registerListeners();
     await this.sessionCoordinator.initialize();
 
     this.eventObserver.connect();
-    this.sessionTransport.registerListeners();
     this.consoleUI.initialize();
 
     // Keep the local mixer informed of the collective (GM) mixer state and play remote SFX impulses.
-    this.playerMixer.syncCollectiveMix(this.sessionCoordinator.getSessionState()?.gmMixerState);
+    const initialState = this.sessionCoordinator.getSessionState();
+    this.playerMixer.syncCollectiveMix(initialState?.gmMixerState);
+    this._lastStopEpoch = Number(initialState?.stopEpoch) || 0;
     this.sessionCoordinator.subscribeToPortraits((state) => {
       if (state?.type === "impulse") {
-        this.sfxManager.handleImpulse(state.payload);
+        this.sfxManager.handleImpulse(state.payload, state.senderId ?? null);
         return;
       }
-      if (state?.gmMixerState) this.playerMixer.syncCollectiveMix(state.gmMixerState);
+      if (!state) return;
+      if (state.gmMixerState) this.playerMixer.syncCollectiveMix(state.gmMixerState);
+
+      // Stop All: a stopEpoch bump on any client stops local collective SFX and invalidates
+      // pending voices exactly once, keeping coordinator and players aligned.
+      const nextEpoch = Number(state.stopEpoch) || 0;
+      if (nextEpoch > this._lastStopEpoch) {
+        this._lastStopEpoch = nextEpoch;
+        this.audioEngine.invalidateGeneration();
+        this.sfxManager.stopAll().catch((error) => {
+          console.warn("Soundstage | Could not stop SFX after Stop All:", error);
+        });
+      }
     });
 
     // Refresh the console when the local SFX state changes (start/end/stop).
@@ -181,6 +197,7 @@ export const Soundstage = {
 
   shutdown() {
     this.eventObserver?.disconnect();
+    this.sessionCoordinator?.dispose?.();
     this.sessionTransport?.unregisterListeners();
     this.audioEngine?.shutdown();
     this.consoleUI?.close();

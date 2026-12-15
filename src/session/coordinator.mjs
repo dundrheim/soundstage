@@ -7,7 +7,16 @@ import { SessionTransport } from "./transport.mjs";
 import { PermissionManager } from "./policy.mjs";
 import { WorldStore } from "../world/store.mjs";
 
-const COORDINATOR_KEY = "soundstage_coordinator";
+const MIXER_CHANNELS = ["master", "sfx", "ambience", "music"];
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+const clamp01 = (value, fallback = 1) => {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.max(0, Math.min(1, number));
+};
+
+const isPlainObject = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
 export class SessionCoordinator {
   /**
@@ -28,6 +37,13 @@ export class SessionCoordinator {
     this._processedCommands = new Set();
     this._processedImpulses = new Set();
     this._portraitSubscribers = new Set();
+    // Serializes command processing so duplicate/late commands cannot interleave.
+    this._commandChain = Promise.resolve();
+    // Nested director calls (e.g. stopAll) update state during a command; broadcast once at the end.
+    this._suppressBroadcast = 0;
+    this._hooks = [];
+    this._onSocketConnect = null;
+    this._disposed = false;
   }
 
   /**
@@ -36,35 +52,130 @@ export class SessionCoordinator {
    */
   async initialize() {
     // Determine if we are the coordinator (active GM)
-    this._determineCoordinator();
-    
-    // Register transport handlers
-    this.transport.on("command", (data) => this._handleCommand(data));
-    this.transport.on("portrait", (data) => this._handlePortrait(data));
-    this.transport.on("impulse", (data) => this._handleImpulse(data));
-    this.transport.on("requestPortrait", (data) => this._handlePortraitRequest(data));
-    
-    // Listen for GM changes
+    this._determineCoordinator(true);
+
+    // Register transport handlers. Handlers receive the server-attested sender id as the second
+    // argument (never trust a userId field inside the payload).
+    this.transport.on("command", (data, senderId) => this._handleCommand(data, senderId));
+    this.transport.on("portrait", (data, senderId) => this._handlePortrait(data, senderId));
+    this.transport.on("impulse", (data, senderId) => this._handleImpulse(data, senderId));
+    this.transport.on("requestPortrait", (data, senderId) => this._handlePortraitRequest(data, senderId));
+
+    // Coordinator election depends on which GM is active, not only on isGM changes. Foundry
+    // updates the active flag and fires `userConnected` (Users#handleUserActivity); it does not
+    // emit `updateUser` for that. Both hooks are observed here.
+    const reevaluate = () => this._determineCoordinator();
+    Hooks.on("userConnected", reevaluate);
     Hooks.on("updateUser", (user, data) => {
-      if (data.isGM !== undefined) {
-        this._determineCoordinator();
-      }
+      if (data?.isGM !== undefined || data?.active !== undefined) reevaluate();
     });
+    this._hooks.push(["userConnected", reevaluate]);
+
+    // A reconnect of the underlying socket (without a full page reload) asks the coordinator for
+    // the current portrait so the client converges again.
+    if (game.socket?.on) {
+      this._onSocketConnect = () => {
+        if (this._disposed || this._isCoordinator) return;
+        this.requestPortraitSync().catch(() => {});
+      };
+      game.socket.on("connect", this._onSocketConnect);
+    }
 
     // Load or create session state
     await this._loadSessionState();
+
+    // Non-coordinators converge from the live coordinator portrait on join/reconnect; the
+    // coordinator announces its session so clients joined earlier converge after a coordinator
+    // restart (which starts a new session).
+    if (!this._isCoordinator) {
+      await this.requestPortraitSync().catch((error) => {
+        console.warn("Soundstage | Could not fetch initial portrait:", error?.message ?? error);
+      });
+    } else {
+      this._broadcastPortrait();
+    }
     
     console.log(`Soundstage | Coordinator initialized (isCoordinator: ${this._isCoordinator})`);
   }
 
+  /** Remove hooks/listeners registered by initialize (module shutdown). */
+  dispose() {
+    this._disposed = true;
+    for (const [name, handler] of this._hooks) Hooks.off?.(name, handler);
+    this._hooks = [];
+    if (this._onSocketConnect && game.socket?.off) {
+      try { game.socket.off("connect", this._onSocketConnect); } catch { /* ignore */ }
+    }
+    this._onSocketConnect = null;
+  }
+
   /**
-   * Determine if this client is the coordinator
+   * Determine if this client is the coordinator. On mandate change, the new coordinator bumps the
+   * mandate revision and broadcasts its portrait; a former coordinator stops processing and tries
+   * to re-sync from the current one.
    * @private
    */
-  _determineCoordinator() {
+  _determineCoordinator(initial = false) {
     const activeGM = game.users?.activeGM;
-    this._coordinatorId = activeGM?.id || null;
-    this._isCoordinator = (game.user?.id === this._coordinatorId);
+    const nextCoordinatorId = activeGM?.id || null;
+    const nextIsCoordinator = Boolean(game.user?.id) && game.user.id === nextCoordinatorId;
+    const previousCoordinatorId = this._coordinatorId;
+    const changed = nextCoordinatorId !== this._coordinatorId || nextIsCoordinator !== this._isCoordinator;
+    const wasCoordinator = this._isCoordinator;
+
+    this._coordinatorId = nextCoordinatorId;
+    this._isCoordinator = nextIsCoordinator;
+
+    if (!changed) return;
+    if (initial) {
+      if (this._sessionState) {
+        this._sessionState.coordinatorId = this._coordinatorId;
+        this._sessionState.mandateRevision = this._mandateRevision;
+      }
+      return;
+    }
+
+    if (this._isCoordinator) {
+      this._mandateRevision++;
+      if (this._sessionState) {
+        this._sessionState.coordinatorId = this._coordinatorId;
+        this._sessionState.mandateRevision = this._mandateRevision;
+        this._broadcastPortrait();
+      }
+    } else if (wasCoordinator || previousCoordinatorId !== nextCoordinatorId) {
+      // Another GM took over, a coordinator appeared, or no active GM remains: stop acting and
+      // re-sync from the current coordinator when one is available.
+      this.requestPortraitSync().catch(() => {});
+    }
+  }
+
+  /**
+   * Ask the current coordinator for its portrait and apply it (join / reconnect recovery).
+   * @param {{attempts?: number}} [options]
+   * @returns {Promise<boolean>}
+   */
+  async requestPortraitSync(options = {}) {
+    if (this._isCoordinator || !this._coordinatorId) return false;
+    const attempts = Math.max(1, Number(options.attempts) || 2);
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        const payload = await this.transport.requestPortrait({
+          expectSenderId: this._coordinatorId,
+          timeoutMs: 2500
+        });
+        if (!isPlainObject(payload) || !payload.sessionId) continue;
+        if (this._coordinatorId && payload.coordinatorId && payload.coordinatorId !== this._coordinatorId) {
+          continue;
+        }
+        this._applyPortraitPayload(payload);
+        return true;
+      } catch (error) {
+        if (attempt + 1 < attempts) {
+          await new Promise((resolve) => setTimeout(resolve, 350));
+        }
+      }
+    }
+    return false;
   }
 
   /**
@@ -105,11 +216,26 @@ export class SessionCoordinator {
     };
 
     if (!this._isCoordinator) {
-      // Forward to coordinator
-      return this.transport.sendCommand(enriched);
+      if (!this._coordinatorId) {
+        return { success: false, error: "No coordinator available" };
+      }
+      // Forward to coordinator; only accept the response from the elected coordinator.
+      return this.transport.sendCommand(enriched, { expectSenderId: this._coordinatorId });
     }
 
-    return this._processCommand(enriched);
+    return this._enqueueCommand(enriched);
+  }
+
+  /**
+   * Run a command through the serialized chain (prevents interleaving/duplicate races).
+   * @param {Object} command
+   * @returns {Promise<Object>}
+   * @private
+   */
+  _enqueueCommand(command) {
+    const run = this._commandChain.then(() => this._processCommand(command));
+    this._commandChain = run.catch(() => {});
+    return run;
   }
 
   /**
@@ -125,7 +251,10 @@ export class SessionCoordinator {
     }
 
     // Verify permission against the author of the command, not the coordinator
-    const authorId = command.authorId ?? game.user?.id ?? null;
+    const authorId = command.authorId ?? null;
+    if (!this.permissionManager.verifySender(authorId, command)) {
+      return { success: false, error: "Invalid sender" };
+    }
     const canExecute = this.permissionManager.can(
       authorId,
       command.action || command.type,
@@ -137,8 +266,16 @@ export class SessionCoordinator {
       return { success: false, error: "Permission denied" };
     }
 
-    // Apply command to session state
-    const result = await this._applyCommand(command);
+    // Apply command to session state; nested updates during apply are broadcast once below.
+    let result;
+    this._suppressBroadcast++;
+    try {
+      result = await this._applyCommand(command);
+    } catch (error) {
+      result = { success: false, error: error?.message ?? "Command failed" };
+    } finally {
+      this._suppressBroadcast = Math.max(0, this._suppressBroadcast - 1);
+    }
 
     if (result?.success) {
       this._processedCommands.add(cmdKey);
@@ -148,11 +285,32 @@ export class SessionCoordinator {
         this._processedCommands.delete(first);
       }
 
-      // Broadcast updated portrait
+      // Broadcast updated portrait (single broadcast per accepted command)
       this._broadcastPortrait();
     }
 
     return result ?? { success: false, error: "Command failed" };
+  }
+
+  /**
+   * Sanitize a partial mixer state to known channels and clamped values.
+   * @param {Object} input
+   * @param {Object} [base]
+   * @returns {Object}
+   * @private
+   */
+  _sanitizeMixerState(input, base = {}) {
+    const clean = { ...base };
+    if (!isPlainObject(input)) return clean;
+    for (const [key, value] of Object.entries(input)) {
+      if (FORBIDDEN_KEYS.has(key)) continue;
+      if (key === "mute" || (MIXER_CHANNELS.includes(key.replace(/Mute$/, "")) && key.endsWith("Mute"))) {
+        clean[key] = Boolean(value);
+      } else if (MIXER_CHANNELS.includes(key)) {
+        clean[key] = clamp01(value, 1);
+      }
+    }
+    return clean;
   }
 
   /**
@@ -196,19 +354,31 @@ export class SessionCoordinator {
         return director.applySoundscape(soundscapeId);
       }
       case "setMixerState": {
-        state.gmMixerState = { ...defaultMix, ...(state.gmMixerState ?? {}), ...(command.gmMixerState ?? {}) };
+        if (!isPlainObject(command.gmMixerState)) {
+          return { success: false, error: "Invalid mixer state" };
+        }
+        state.gmMixerState = this._sanitizeMixerState(
+          command.gmMixerState,
+          { ...defaultMix, ...(state.gmMixerState ?? {}) }
+        );
         return { success: true };
       }
       case "setMixer": {
         const { channel, value } = command;
-        state.gmMixerState = { ...defaultMix, ...(state.gmMixerState ?? {}), [channel]: value };
+        if (!MIXER_CHANNELS.includes(channel)) {
+          return { success: false, error: "Invalid mixer channel" };
+        }
+        state.gmMixerState = { ...defaultMix, ...(state.gmMixerState ?? {}), [channel]: clamp01(value, 1) };
         return { success: true };
       }
       case "setMute": {
         const { channel, muted } = command;
+        if (!MIXER_CHANNELS.includes(channel)) {
+          return { success: false, error: "Invalid mixer channel" };
+        }
         const gmMixer = { ...defaultMix, ...(state.gmMixerState ?? {}) };
-        if (channel === "master") gmMixer.mute = muted;
-        else gmMixer[`${channel}Mute`] = muted;
+        if (channel === "master") gmMixer.mute = Boolean(muted);
+        else gmMixer[`${channel}Mute`] = Boolean(muted);
         state.gmMixerState = gmMixer;
         return { success: true };
       }
@@ -246,6 +416,10 @@ export class SessionCoordinator {
       }
       case "stopAll": {
         await director.stopAll();
+        // Session-level stop epoch invalidates in-flight/old impulses on every client and tells
+        // clients to stop local collective playback when they receive the portrait.
+        // Use this._sessionState (director.stopAll may have replaced it through updateSessionState).
+        this._sessionState.stopEpoch = (Number(this._sessionState.stopEpoch) || 0) + 1;
         return { success: true };
       }
       case "releaseSuspension": {
@@ -265,43 +439,69 @@ export class SessionCoordinator {
   }
 
   /**
-   * Handle incoming command (coordinator only)
+   * Handle incoming command (coordinator only).
+   * `senderId` is the server-attested sender id (second argument of the module socket event).
+   * Any claimed id inside the payload is untrusted and only used for tamper detection.
    * @param {Object} data
+   * @param {string|null} senderId
    * @private
    */
-  async _handleCommand(data) {
+  async _handleCommand(data, senderId = null) {
     if (!this._isCoordinator) return;
+    if (!isPlainObject(data)) return;
 
-    // Membership filter only: socket authorship is not proven in Foundry 14.371 (ADR 02 / F3).
-    if (!this.permissionManager.verifySender(data?.userId, data)) {
-      this._sendResponse(data?.commandId, { error: "Invalid sender" });
+    // Authorship comes from the transport-attested sender, never from data.userId.
+    if (!this.permissionManager.verifySender(senderId, data)) {
+      this._sendResponse(data.commandId, { success: false, error: "Invalid sender" });
       return;
     }
 
+    const payload = isPlainObject(data.payload) ? data.payload : {};
+    if (payload.authorId != null && payload.authorId !== senderId) {
+      this._sendResponse(data.commandId, { success: false, error: "Author mismatch" });
+      return;
+    }
+
+    // Strip author fields from the untrusted payload before rebuilding them from the sender.
+    const { authorId: _claimedAuthor, ...rest } = payload;
     const command = {
-      ...(data.payload ?? {}),
-      commandId: data.commandId,
-      authorId: data.userId,
-      timestamp: data.timestamp ?? Date.now()
+      ...rest,
+      commandId: data.commandId ?? payload.commandId ?? crypto.randomUUID(),
+      authorId: senderId,
+      timestamp: data.timestamp ?? payload.timestamp ?? Date.now()
     };
-    const result = await this._processCommand(command);
-    this._sendResponse(data.commandId, result);
+
+    let result;
+    try {
+      result = await this._enqueueCommand(command);
+    } catch (error) {
+      result = { success: false, error: error?.message ?? "Command failed" };
+    }
+    this._sendResponse(data.commandId ?? command.commandId, result);
   }
 
   /**
-   * Deep merge two objects
+   * Deep merge two objects, ignoring prototype-pollution keys.
    * @param {Object} target
    * @param {Object} source
    * @returns {Object}
    * @private
    */
   _deepMerge(target, source) {
-    if (!target) return { ...source };
-    if (!source) return { ...target };
+    if (!source || typeof source !== "object" || Array.isArray(source)) return { ...(target ?? {}) };
+    if (!target || typeof target !== "object" || Array.isArray(target)) {
+      const clone = {};
+      for (const key of Object.keys(source)) {
+        if (FORBIDDEN_KEYS.has(key)) continue;
+        clone[key] = isPlainObject(source[key]) ? this._deepMerge({}, source[key]) : source[key];
+      }
+      return clone;
+    }
     
     const result = { ...target };
     for (const key of Object.keys(source)) {
-      if (source[key] && typeof source[key] === 'object' && !Array.isArray(source[key])) {
+      if (FORBIDDEN_KEYS.has(key)) continue;
+      if (isPlainObject(source[key])) {
         result[key] = this._deepMerge(target[key], source[key]);
       } else {
         result[key] = source[key];
@@ -311,22 +511,39 @@ export class SessionCoordinator {
   }
 
   /**
-   * Handle incoming portrait
-   * @param {Object} data
+   * Apply a full portrait payload with defaults for omitted keys (replaces stale nested state).
+   * @param {Object} payload
    * @private
    */
-  _handlePortrait(data) {
-    // Verify this is from the coordinator
-    if (data.coordinatorId !== this._coordinatorId) {
+  _applyPortraitPayload(payload) {
+    const base = this._defaultSessionState({
+      sessionId: payload?.sessionId ?? crypto.randomUUID(),
+      coordinatorId: this._coordinatorId,
+      mandateRevision: this._mandateRevision
+    });
+    this._sessionState = this._deepMerge(base, payload);
+    this._notifySubscribers(this._sessionState);
+  }
+
+  /**
+   * Handle incoming portrait. Only the elected coordinator (attested sender) can update state.
+   * @param {Object} data
+   * @param {string|null} senderId
+   * @private
+   */
+  _handlePortrait(data, senderId = null) {
+    if (!isPlainObject(data)) return;
+    if (!senderId || senderId !== this._coordinatorId) {
       console.warn("Soundstage | Portrait from non-coordinator ignored");
       return;
     }
+    if (data.coordinatorId && data.coordinatorId !== senderId) {
+      console.warn("Soundstage | Portrait coordinator mismatch ignored");
+      return;
+    }
+    if (!isPlainObject(data.payload)) return;
 
-    // Deep merge session state (not shallow replace)
-    this._sessionState = this._deepMerge(this._sessionState, data.payload);
-
-    // Notify subscribers
-    this._notifySubscribers(data.payload);
+    this._applyPortraitPayload({ ...data.payload, coordinatorId: senderId });
   }
 
   /**
@@ -345,14 +562,30 @@ export class SessionCoordinator {
   }
 
   /**
-   * Handle incoming SFX impulse
+   * Handle incoming SFX impulse. Requires an attested sender known to the world and authorized
+   * by the current permission policy for the target button; deduplicates by impulseId.
    * @param {Object} data
+   * @param {string|null} senderId
    * @private
    */
-  _handleImpulse(data) {
+  _handleImpulse(data, senderId = null) {
+    if (!isPlainObject(data) || !isPlainObject(data.payload)) return;
+    if (!this.permissionManager.verifySender(senderId, data)) {
+      console.warn("Soundstage | Impulse from unknown sender ignored");
+      return;
+    }
+
+    const payload = data.payload;
+    const targetId = payload.buttonId ?? payload.assetId ?? null;
+    if (!this.permissionManager.can(senderId, "play", "sfx", targetId)) {
+      console.warn("Soundstage | Impulse from unauthorized sender ignored");
+      return;
+    }
+
     // Deduplicate impulses
-    if (this._processedImpulses.has(data.impulseId)) return;
-    this._processedImpulses.add(data.impulseId);
+    const impulseKey = data.impulseId ?? `${senderId}:${payload.buttonId}:${data.timestamp}`;
+    if (this._processedImpulses.has(impulseKey)) return;
+    this._processedImpulses.add(impulseKey);
     if (this._processedImpulses.size > 500) {
       const first = this._processedImpulses.values().next().value;
       this._processedImpulses.delete(first);
@@ -361,7 +594,7 @@ export class SessionCoordinator {
     // Notify subscribers
     for (const callback of this._portraitSubscribers) {
       try {
-        callback({ type: "impulse", payload: data.payload });
+        callback({ type: "impulse", payload, senderId, impulseId: data.impulseId ?? null });
       } catch (error) {
         console.error("Soundstage | Impulse subscriber error:", error);
       }
@@ -371,10 +604,12 @@ export class SessionCoordinator {
   /**
    * Handle portrait request
    * @param {Object} data
+   * @param {string|null} senderId
    * @private
    */
-  _handlePortraitRequest(data) {
-    if (!this._isCoordinator) return;
+  _handlePortraitRequest(data, senderId = null) {
+    if (!this._isCoordinator || !isPlainObject(data)) return;
+    if (!this.permissionManager.verifySender(senderId, data)) return;
     
     this._sendResponse(data.requestId, this._sessionState);
   }
@@ -398,11 +633,16 @@ export class SessionCoordinator {
    * @private
    */
   _sendResponse(requestId, payload) {
-    game.socket?.emit("module.soundstage", {
-      type: "response",
-      responseTo: requestId,
-      payload
-    });
+    if (!requestId) return;
+    try {
+      game.socket?.emit("module.soundstage", {
+        type: "response",
+        responseTo: requestId,
+        payload
+      });
+    } catch (error) {
+      console.warn("Soundstage | Could not send response:", error);
+    }
   }
 
   /**
@@ -420,12 +660,22 @@ export class SessionCoordinator {
    * @private
    */
   async _loadSessionState() {
-    // In a real implementation, this would load from ClientSettings
-    // For now, initialize empty state
-    this._sessionState = {
-      sessionId: crypto.randomUUID(),
-      coordinatorId: this._coordinatorId,
-      mandateRevision: this._mandateRevision,
+    // Session state lives in memory on the coordinator (DATA_MODEL). A coordinator process
+    // restart starts a new session; clients converge by replacing their state when they receive
+    // the new session portrait (or when requestPortraitSync observes the new sessionId).
+    this._sessionState = this._defaultSessionState();
+  }
+
+  /**
+   * @param {{sessionId?: string, coordinatorId?: string|null, mandateRevision?: number}} [overrides]
+   * @returns {Object}
+   * @private
+   */
+  _defaultSessionState(overrides = {}) {
+    return {
+      sessionId: overrides.sessionId ?? crypto.randomUUID(),
+      coordinatorId: overrides.coordinatorId ?? this._coordinatorId,
+      mandateRevision: overrides.mandateRevision ?? this._mandateRevision,
       catalogRevision: this.worldStore.getRevision(),
       mode: "soundstage",
       suspended: false,
@@ -437,6 +687,7 @@ export class SessionCoordinator {
       boardState: {},
       layerState: {},
       transportState: {},
+      stopEpoch: 0,
       gmMixerState: { master: 1, sfx: 1, ambience: 1, music: 1, mute: false }
     };
   }
@@ -450,7 +701,7 @@ export class SessionCoordinator {
     if (!this._isCoordinator) return;
     
     this._sessionState = this._deepMerge(this._sessionState, updates);
-    this._broadcastPortrait();
+    if (this._suppressBroadcast === 0) this._broadcastPortrait();
   }
 }
 
