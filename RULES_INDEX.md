@@ -1,0 +1,11 @@
+# Índice das especificações
+
+|ID e revisão|Fonte e escopo|Design|Implementação|Validação|
+|---|---|---|---|---|
+|SS-FUNC-001 · 0.5 · 14/12/2026|[RuleSpec](RULESPEC.md) · utilitário v14, D0–D5, sem dependência de outra especificação|Review. R-01 a R-32 confirmados no alcance documentado. P propostas. Q-01 a Q-12 abertas.|Pending|Pending|
+
+Nenhuma versão integral Approved demonstrada. A versão 0.4 foi citada na origem e não veio como documento separado. A revisão documental não identifica uma versão de software.
+
+- [Ida SS-HO-20261214-001](docs/history/SS-HO-20261214-001/DESIGN_HANDOFF.md) preservada. Seu link relativo para a RuleSpec aponta para o original da raiz. Manter esse original imutável e cadastrar novas revisões separadamente.
+- [Retorno SS-HO-20261214-002](DESIGN_HANDOFF.md) registra análise e questões, sem mudança de regra.
+- [Matriz de aceite](REQUIREMENTS_TRACEABILITY.md) e [princípios](DESIGN_PRINCIPLES.md) são leituras auxiliares.
