@@ -1456,6 +1456,196 @@
   line-height: 1;
 }
 
+/* Ambience channel (turquoise identity) */
+.ss-tab-panel[data-tab-panel="ambience"] {
+  --ss-accent: var(--ss-amb);
+}
+
+.ss-chip.ambience {
+  color: var(--ss-amb);
+  border-color: color-mix(in srgb, var(--ss-amb) 45%, var(--ss-line));
+  background: color-mix(in srgb, var(--ss-amb) 12%, var(--ss-surface));
+}
+
+.ss-amb-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-radius-sm);
+  background: var(--ss-panel);
+  font-size: 11px;
+  color: var(--ss-muted);
+}
+
+.soundstage-console .ss-amb-mix-select {
+  min-height: 24px;
+  height: 24px;
+  padding: 1px 6px;
+  font-size: 11px;
+  background: var(--ss-inset);
+  color: var(--ss-text);
+}
+
+.ss-amb-transition-field input[type="range"] {
+  width: 96px;
+  accent-color: var(--ss-amb);
+}
+
+.ss-amb-transition-value,
+.ss-amb-gain-value {
+  font-size: 10px;
+  color: var(--ss-muted);
+  min-width: 30px;
+  text-align: right;
+}
+
+.ss-amb-toolbar-status {
+  margin-left: auto;
+  color: var(--ss-amb);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.ss-amb-edit-bar .ss-field { color: var(--ss-muted); }
+
+.ss-amb-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ss-amb-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-radius-sm);
+  background: var(--ss-panel);
+  min-width: 0;
+}
+
+.ss-amb-row.active {
+  border-color: color-mix(in srgb, var(--ss-amb) 55%, var(--ss-line));
+  background: color-mix(in srgb, var(--ss-amb) 8%, var(--ss-panel));
+}
+
+.ss-amb-icon {
+  flex: none;
+  width: 18px;
+  text-align: center;
+  color: var(--ss-amb);
+}
+
+.ss-amb-row:not(.active) .ss-amb-icon { color: var(--ss-dim); }
+
+.ss-amb-info {
+  flex: 1 1 120px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ss-amb-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ss-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ss-amb-asset {
+  font-size: 10px;
+  color: var(--ss-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ss-amb-state {
+  flex: 0 0 auto;
+  min-width: 78px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--ss-muted);
+  white-space: nowrap;
+}
+
+.ss-amb-state.state-playing,
+.ss-amb-state.state-transitioning { color: var(--ss-amb); }
+.ss-amb-state.state-loading { color: var(--ss-sfx); }
+.ss-amb-state.state-error { color: var(--ss-danger); }
+
+.soundstage-console .ss-amb-toggle {
+  flex: none;
+  min-width: 28px;
+  padding: 3px 7px;
+  min-height: 24px;
+  height: 24px;
+}
+
+.soundstage-console .ss-amb-toggle.active {
+  border-color: var(--ss-amb);
+  color: var(--ss-amb);
+  background: color-mix(in srgb, var(--ss-amb) 16%, var(--ss-surface));
+}
+
+.ss-amb-volume {
+  flex: 0 1 170px;
+  min-width: 110px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.soundstage-console .ss-amb-gain {
+  flex: 1 1 auto;
+  min-width: 50px;
+  accent-color: var(--ss-amb);
+}
+
+.soundstage-console .ss-amb-preview {
+  flex: none;
+  min-height: 24px;
+  height: 24px;
+  padding: 3px 6px;
+}
+
+.soundstage-console .ss-amb-preview.active {
+  border-color: var(--ss-amb);
+  color: var(--ss-amb);
+  background: color-mix(in srgb, var(--ss-amb) 14%, var(--ss-surface));
+}
+
+.ss-amb-mix-badge {
+  flex: none;
+  font-size: 10px;
+  color: var(--ss-dim);
+}
+
+.ss-amb-mix-badge.active { color: var(--ss-amb); }
+
+.soundstage-console .ss-amb-row .ss-icon-btn {
+  flex: none;
+  min-height: 24px;
+  height: 24px;
+  padding: 3px 6px;
+}
+
+.ss-amb-list .ss-empty { margin: 0; }
+
 /* Responsive: driven by the console's own container width, not the viewport. */
 @container ss (min-width: 1050px) {
   .ss-channels { gap: 16px; }
@@ -1546,6 +1736,15 @@
   .ss-asset-row:first-child { border-top: 1px solid var(--ss-line); }
   .soundstage-console .ss-add-btn { min-height: 18px; }
   .ss-tab-panel { padding: 0 8px 8px; }
+}
+
+@container ss (max-width: 780px) {
+  .ss-amb-toolbar { gap: 5px 8px; padding: 5px 6px; }
+  .ss-amb-toolbar-status { margin-left: 0; }
+  .ss-amb-row { flex-wrap: wrap; gap: 5px 6px; padding: 5px 6px; }
+  .ss-amb-info { flex: 1 1 90px; }
+  .ss-amb-state { min-width: 0; flex: 1 1 auto; justify-content: flex-end; }
+  .ss-amb-volume { flex: 1 1 130px; }
 }
 
 @container ss (max-width: 580px) {

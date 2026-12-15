@@ -96,6 +96,17 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       libraryToggle: function (event) { return this._onLibraryToggle(event); },
       monitorsToggle: function (event) { return this._onMonitorsToggle(event); },
       globalMute: function (event) { return this._onGlobalMute(event); },
+      ambienceToggle: function (event, target) { return this._onAmbienceToggle(event, target.dataset.layerId, target.dataset.active); },
+      ambiencePreview: function (event, target) { return this._onAmbiencePreview(event, target.dataset.layerId); },
+      ambienceLayerAdd: function (event, target) { return this._onAmbienceLayerAdd(event, target.dataset.assetId); },
+      ambienceLayerDelete: function (event, target) { return this._onAmbienceLayerDelete(event, target.dataset.layerId); },
+      ambienceMixCreate: function (event) { return this._onAmbienceMixCreate(event); },
+      ambienceMixRename: function (event) { return this._onAmbienceMixRename(event); },
+      ambienceMixDelete: function (event) { return this._onAmbienceMixDelete(event); },
+      ambienceMixSave: function (event) { return this._onAmbienceMixSave(event); },
+      ambienceLinkAdd: function (event, target) { return this._onAmbienceLinkToggle(event, target.dataset.layerId, true); },
+      ambienceLinkRemove: function (event, target) { return this._onAmbienceLinkToggle(event, target.dataset.layerId, false); },
+      ambienceLibraryOpen: function (event) { return this._onAmbienceLibraryOpen(event); },
       minimize: function () { return this.minimize(); }
     }
   };
@@ -126,14 +137,23 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     this._mixerChannelStates = new Map();
     this._mixerDragChannel = null;
     this._mixerDragValue = null;
+    this._layerGainStates = new Map();
+    this._layerDragId = null;
     this._renderedSessionSignature = null;
     this._renderDeferred = false;
     this._renderLoop = null;
     this._pendingRenderOptions = null;
   }
 
+  /** True while the user is typing a mix name in the Ambience edit bar. */
+  _isEditingAmbienceInput() {
+    const active = this.element?.ownerDocument?.activeElement;
+    return Boolean(active && typeof active.matches === 'function'
+      && active.matches('[data-ss-amb-new-mix], [data-ss-amb-mix-name]'));
+  }
+
   render(options = {}) {
-    if (this._mixerDragChannel !== null && !options?.force) {
+    if ((this._mixerDragChannel !== null || this._layerDragId !== null || this._isEditingAmbienceInput()) && !options?.force) {
       this._renderDeferred = true;
       return Promise.resolve(this);
     }
@@ -149,7 +169,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         const opts = this._pendingRenderOptions;
         this._pendingRenderOptions = null;
         await super.render(opts);
-        if (this._mixerDragChannel !== null && !opts?.force) {
+        if ((this._mixerDragChannel !== null || this._layerDragId !== null || this._isEditingAmbienceInput()) && !opts?.force) {
           this._renderDeferred = true;
           break;
         }
@@ -200,6 +220,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     const sessionState = this._currentSession();
     const mixerState = sessionState?.gmMixerState ?? payload?.gmMixerState;
     if (mixerState) this._syncMixerDom(mixerState);
+    if (sessionState?.layerState) this._syncAmbienceDom(sessionState.layerState);
 
     if (!this.rendered) return;
     if (this._sessionUiSignature(sessionState) !== this._renderedSessionSignature) {
@@ -208,12 +229,23 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   _sessionUiSignature(sessionState = this._currentSession()) {
+    const layerState = sessionState?.layerState ?? {};
+    const layerActive = {};
+    for (const [key, value] of Object.entries(layerState)) {
+      if (['activeMixId', 'transitionMs', 'transitionSeq'].includes(key)) continue;
+      if (value && typeof value === 'object') layerActive[key] = Boolean(value.active);
+    }
     return JSON.stringify({
       mode: sessionState?.mode ?? 'soundstage',
       suspended: Boolean(sessionState?.suspended),
       musicOverride: Boolean(sessionState?.musicOverride),
       activeSoundscapeId: sessionState?.activeSoundscapeId ?? null,
-      boardId: sessionState?.boardState?.activeBoardId ?? 'default'
+      boardId: sessionState?.boardState?.activeBoardId ?? 'default',
+      ambience: {
+        activeMixId: layerState.activeMixId ?? null,
+        transitionMs: Number(layerState.transitionMs) || 0,
+        layerActive
+      }
     });
   }
 
@@ -288,6 +320,41 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         ? this._localize('SOUNDSTAGE.Unmute')
         : this._localize('SOUNDSTAGE.Mute');
     }
+  }
+
+  _layerGainState(layerId) {
+    let state = this._layerGainStates.get(layerId);
+    if (!state) {
+      state = { timer: null, lastSent: undefined, lastSentAt: 0, pending: undefined, overlay: undefined };
+      this._layerGainStates.set(layerId, state);
+    }
+    return state;
+  }
+
+  _updateLayerGainDom(input, value) {
+    const safe = clampMixerValue(value);
+    const percent = Math.round(safe * 100);
+    input.style.setProperty('--ss-fill', `${percent}%`);
+    const output = input.closest('.ss-amb-row')?.querySelector(`[data-amb-gain-value="${input.dataset.layerId}"]`);
+    if (output) output.textContent = `${percent}%`;
+  }
+
+  _syncAmbienceDom(layerState) {
+    if (!this.element || !layerState || typeof layerState !== 'object') return;
+    if (!this.element.querySelectorAll) return;
+    this.element.querySelectorAll('[data-action="ambienceGain"][data-layer-id]').forEach((input) => {
+      const layerId = input.dataset.layerId;
+      if (this._layerDragId === layerId) return;
+      const entry = layerState[layerId];
+      const incoming = clampMixerValue(entry?.gain ?? 1);
+      const state = this._layerGainState(layerId);
+      if (state.overlay !== undefined && Math.abs(state.overlay - incoming) < 0.0005) {
+        state.overlay = undefined;
+      }
+      const display = state.overlay !== undefined ? state.overlay : incoming;
+      input.value = String(display);
+      this._updateLayerGainDom(input, display);
+    });
   }
 
   /** Structural SFX editing is only available to a GM after explicit Live edit unlock. */
@@ -514,6 +581,70 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       }))
     ];
 
+    // Ambience channel projection: catalog mixes/layers + operational session state + engine states.
+    const ambientLayerState = sessionState?.layerState && typeof sessionState.layerState === 'object'
+      ? sessionState.layerState
+      : {};
+    const activeAmbientMixId = ambientLayerState.activeMixId ?? null;
+    const ambientMixCatalog = Object.values(catalog.ambientMixes ?? {});
+    const ambientMixes = ambientMixCatalog.map((mix) => ({
+      id: mix.id,
+      name: mix.name ?? mix.id,
+      selected: mix.id === activeAmbientMixId
+    }));
+    const selectedAmbientMix = ambientMixCatalog.find((mix) => mix.id === activeAmbientMixId) ?? null;
+    const ambientManager = this.soundstage.ambienceManager;
+    const ambientEngineStates = ambientManager?.getLayerStates?.() ?? {};
+    const ambientTransitionMs = Math.max(0, Math.min(10000, Number(ambientLayerState.transitionMs ?? 1000) || 0));
+    const ambientTransitionSeconds = (ambientTransitionMs / 1000).toFixed(1);
+    const ambientTransitionPercent = Math.round(ambientTransitionMs / 100);
+    const ambientLayers = Object.values(catalog.ambientLayers ?? {})
+      .slice()
+      .sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? '')))
+      .map((layer) => {
+        const link = selectedAmbientMix?.links?.[layer.id] ?? null;
+        const entry = ambientLayerState[layer.id];
+        const active = entry?.active === true;
+        const gainState = this._layerGainState(layer.id);
+        const rawGain = gainState.overlay !== undefined
+          ? gainState.overlay
+          : (entry?.gain ?? link?.gain ?? 1);
+        const gain = clampMixerValue(rawGain);
+        const engineState = ambientEngineStates[layer.id]?.state;
+        const state = engineState && engineState !== 'stopped'
+          ? engineState
+          : (active ? 'pending' : 'stopped');
+        const asset = library?.getAsset?.(layer.assetId);
+        const inMix = Boolean(selectedAmbientMix?.links
+          && Object.prototype.hasOwnProperty.call(selectedAmbientMix.links, layer.id));
+        return {
+          id: layer.id,
+          name: layer.name ?? layer.id,
+          assetName: asset?.name ?? '',
+          active,
+          gain,
+          percent: Math.round(gain * 100),
+          state,
+          loading: state === 'loading',
+          transitioning: state === 'transitioning',
+          playing: state === 'playing',
+          error: state === 'error',
+          errorMessage: ambientEngineStates[layer.id]?.error ?? '',
+          previewing: ambientManager?.isPreviewing?.(layer.id) ?? false,
+          inMix,
+          mixActive: Boolean(link?.active)
+        };
+      });
+    const ambientActiveCount = ambientLayers.filter((layer) => (
+      layer.active || layer.loading || layer.transitioning || layer.playing
+    )).length;
+    const ambientActiveLabel = ambientActiveCount
+      ? this._format('SOUNDSTAGE.AmbientActiveCount', { count: ambientActiveCount })
+      : '';
+    const ambientStatusText = ambientActiveCount
+      ? ambientActiveLabel
+      : this._localize('SOUNDSTAGE.AmbientIdle');
+
     const mode = sessionState?.mode ?? 'soundstage';
     const isNative = mode === 'native';
     const suspended = Boolean(sessionState?.suspended);
@@ -549,8 +680,10 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         id: 'ambience',
         label: tabLabels.ambience,
         icon: 'fa-solid fa-water',
-        hint: this._localize('SOUNDSTAGE.AmbienceEmpty'),
-        items: []
+        hint: this._localize('SOUNDSTAGE.AmbienceMonitorEmpty'),
+        items: ambientLayers
+          .filter((layer) => layer.active || layer.loading || layer.playing || layer.transitioning)
+          .map((layer) => ({ id: layer.id, layerId: layer.id, label: layer.name, state: layer.state }))
       });
     }
     if (this._activeTab !== 'music') {
@@ -580,6 +713,15 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         name: soundscape.name,
         selected: soundscape.id === activeSoundscapeId
       })),
+      activeAmbientMixId,
+      ambientMixes,
+      selectedAmbientMix,
+      ambientLayers,
+      ambientTransitionSeconds,
+      ambientTransitionPercent,
+      ambientTransitionValue: ambientTransitionSeconds,
+      ambientActiveLabel,
+      ambientStatusText,
       gmMixer,
       mixerChannels,
       masterMuted: mixerChannels.find((channel) => channel.id === 'master')?.muted ?? false,
@@ -641,6 +783,39 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       select.addEventListener('change', (event) => {
         this._onSoundscapeChange(event, select.value);
       });
+    });
+
+    this.element.querySelectorAll('[data-action="ambienceMixChange"]').forEach((select) => {
+      select.addEventListener('change', () => {
+        this._onAmbienceMixChange(select.value);
+      });
+    });
+
+    this.element.querySelectorAll('[data-action="ambienceGain"]').forEach((input) => {
+      const layerId = input.dataset.layerId;
+      input.addEventListener('input', () => this._onAmbienceGainInput(input, layerId));
+      input.addEventListener('change', () => this._onAmbienceGainCommit(input, layerId));
+    });
+
+    this.element.querySelectorAll('[data-ss-amb-new-mix], [data-ss-amb-mix-name]').forEach((input) => {
+      input.addEventListener('focusout', () => {
+        setTimeout(() => {
+          if (this._renderDeferred && !this._isEditingAmbienceInput() && this.rendered) {
+            this._renderDeferred = false;
+            this.render();
+          }
+        }, 0);
+      });
+    });
+
+    this.element.querySelectorAll('[data-ss-amb-transition]').forEach((input) => {
+      input.addEventListener('input', () => {
+        const seconds = clampMixerValue(Number(input.value) / 10);
+        const output = input.closest('.ss-amb-transition-field')?.querySelector('[data-ss-amb-transition-value]');
+        if (output) output.textContent = `${(seconds * 10).toFixed(1)}s`;
+        input.style.setProperty('--ss-fill', `${Math.round(seconds * 100)}%`);
+      });
+      input.addEventListener('change', () => this._onAmbienceTransitionChange(input.value));
     });
 
     this.element.querySelectorAll('[data-action="seek"]').forEach((input) => {
@@ -1172,6 +1347,191 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     await this._submit({ type: 'applySoundscape', soundscapeId });
   }
 
+  async _onAmbienceMixChange(mixId) {
+    if (!mixId) return;
+    const result = await this._submit({ type: 'applyMix', mixId });
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.AmbienceApplyFailed', result?.error ?? '');
+  }
+
+  async _onAmbienceTransitionChange(value) {
+    const seconds = Math.max(0, Math.min(10, Number(value) || 0));
+    const transitionMs = Math.round(seconds * 1000);
+    const result = await this._submit({ type: 'setAmbienceTransition', transitionMs });
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+  }
+
+  async _onAmbienceToggle(event, layerId, activeAttr) {
+    if (!layerId) return;
+    const active = activeAttr === 'true' || activeAttr === '1';
+    const result = await this._submit({ type: 'setLayerActive', layerId, active });
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.AmbienceToggleFailed', result?.error ?? '');
+  }
+
+  async _onAmbiencePreview(event, layerId) {
+    if (!game.user?.isGM || !layerId) return;
+    try {
+      const result = await this.soundstage.ambienceManager.previewLayer(layerId);
+      if (!result?.success) this._notify('warn', 'SOUNDSTAGE.PreviewFailed', result?.error ?? '');
+    } catch (error) {
+      this._notify('error', 'SOUNDSTAGE.PreviewFailed', error.message);
+    }
+  }
+
+  async _onAmbienceGainInput(input, layerId) {
+    const value = clampMixerValue(input.value);
+    if (input.ownerDocument?.activeElement !== input && typeof input.focus === 'function') {
+      try {
+        input.focus({ preventScroll: true });
+      } catch (error) {
+        input.focus();
+      }
+    }
+    this._updateLayerGainDom(input, value);
+    this._layerDragId = layerId;
+    this._queueLayerGain(layerId, value);
+  }
+
+  _queueLayerGain(layerId, value) {
+    const state = this._layerGainState(layerId);
+    state.pending = value;
+    if (state.timer !== null) return;
+    const sinceLast = Date.now() - state.lastSentAt;
+    const delay = state.lastSent === undefined || sinceLast >= MIXER_THROTTLE_MS
+      ? 0
+      : Math.max(1, MIXER_THROTTLE_MS - sinceLast);
+    state.timer = setTimeout(() => {
+      state.timer = null;
+      const pending = state.pending;
+      state.pending = undefined;
+      if (pending !== undefined) this._flushLayerGain(layerId, pending);
+    }, delay === 0 ? MIXER_THROTTLE_MS : delay);
+  }
+
+  _flushLayerGain(layerId, value) {
+    const safeValue = clampMixerValue(value);
+    const state = this._layerGainState(layerId);
+    state.lastSent = safeValue;
+    state.lastSentAt = Date.now();
+    state.pending = undefined;
+    state.overlay = safeValue;
+    return this._submit({ type: 'setLayerGain', layerId, gain: safeValue, fadeMs: 0 }).then((result) => {
+      if (!result?.success) {
+        state.overlay = undefined;
+        const latest = this._currentSession()?.layerState;
+        if (latest) this._syncAmbienceDom(latest);
+      }
+      return result;
+    });
+  }
+
+  async _onAmbienceGainCommit(input, layerId) {
+    const value = clampMixerValue(input.value);
+    this._updateLayerGainDom(input, value);
+    if (this._layerDragId === layerId) this._layerDragId = null;
+    const state = this._layerGainState(layerId);
+    if (state.timer !== null) {
+      clearTimeout(state.timer);
+      state.timer = null;
+    }
+    state.pending = undefined;
+    await this._flushLayerGain(layerId, value);
+    if (this._renderDeferred) {
+      this._renderDeferred = false;
+      setTimeout(() => {
+        if (this.rendered && this._mixerDragChannel === null && this._layerDragId === null) this.render();
+      }, 0);
+    }
+  }
+
+  async _onAmbienceLayerAdd(event, assetId) {
+    if (!this._canEdit() || !assetId) return;
+    const result = await this.soundstage.importManager.createAmbientLayer(assetId);
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+    else this._notify('info', 'SOUNDSTAGE.AmbienceLayerAdded', result.layer?.name ?? '');
+    if (this.rendered) this.render();
+  }
+
+  async _onAmbienceLayerDelete(event, layerId) {
+    if (!this._canEdit() || !layerId) return;
+    const result = await this.soundstage.importManager.removeAmbientLayer(layerId);
+    if (!result?.success) {
+      const refs = result?.references?.length ? ` (${result.references.join(', ')})` : '';
+      this._notify('warn', 'SOUNDSTAGE.DeleteFailed', `${result?.error ?? ''}${refs}`);
+    } else {
+      this._notify('info', 'SOUNDSTAGE.AmbienceLayerRemoved');
+    }
+    if (this.rendered) this.render();
+  }
+
+  async _onAmbienceMixCreate() {
+    if (!this._canEdit() || !this.element) return;
+    const name = this.element.querySelector('[data-ss-amb-new-mix]')?.value ?? '';
+    const result = await this.soundstage.importManager.createAmbientMix(name);
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+    else this._notify('info', 'SOUNDSTAGE.AmbienceMixCreated', result.mix?.name ?? name);
+    if (this.rendered) this.render();
+  }
+
+  async _onAmbienceMixRename() {
+    if (!this._canEdit() || !this.element) return;
+    const mixId = this._currentSession()?.layerState?.activeMixId;
+    if (!mixId) return this._notify('warn', 'SOUNDSTAGE.AmbienceNoMix');
+    const name = this.element.querySelector('[data-ss-amb-mix-name]')?.value ?? '';
+    const result = await this.soundstage.importManager.updateAmbientMix(mixId, { name });
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+    else this._notify('info', 'SOUNDSTAGE.AmbienceMixRenamed', result.mix?.name ?? name);
+    if (this.rendered) this.render();
+  }
+
+  async _onAmbienceMixDelete() {
+    if (!this._canEdit()) return;
+    const mixId = this._currentSession()?.layerState?.activeMixId;
+    if (!mixId) return this._notify('warn', 'SOUNDSTAGE.AmbienceNoMix');
+    const result = await this.soundstage.importManager.deleteAmbientMix(mixId);
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.DeleteFailed', result?.error ?? '');
+    else this._notify('info', 'SOUNDSTAGE.AmbienceMixDeleted');
+    if (this.rendered) this.render();
+  }
+
+  async _onAmbienceMixSave() {
+    if (!this._canEdit()) return { success: false, error: 'Permission denied' };
+    const layerState = this._currentSession()?.layerState;
+    const mixId = layerState?.activeMixId;
+    if (!mixId) {
+      this._notify('warn', 'SOUNDSTAGE.AmbienceNoMix');
+      return { success: false, error: 'No mix selected' };
+    }
+    const result = await this.soundstage.importManager.saveAmbientMix(mixId, layerState);
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+    else this._notify('info', 'SOUNDSTAGE.AmbienceMixSaved');
+    if (this.rendered) this.render();
+    return result;
+  }
+
+  async _onAmbienceLinkToggle(event, layerId, add) {
+    if (!this._canEdit() || !layerId) return;
+    const mixId = this._currentSession()?.layerState?.activeMixId;
+    if (!mixId) return this._notify('warn', 'SOUNDSTAGE.AmbienceNoMix');
+    const mix = this.soundstage.library?.getMix?.(mixId);
+    if (!mix) return;
+    const links = { ...(mix.links ?? {}) };
+    if (add) {
+      const transitionMs = Number(this._currentSession()?.layerState?.transitionMs) || 1000;
+      links[layerId] = { layerId, active: false, gain: 1, fadeIn: transitionMs, fadeOut: transitionMs };
+    } else {
+      delete links[layerId];
+    }
+    const result = await this.soundstage.importManager.updateAmbientMix(mixId, { links });
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+    if (this.rendered) this.render();
+  }
+
+  async _onAmbienceLibraryOpen() {
+    this._libraryCollapsed = false;
+    this._saveLayout();
+    if (this.rendered) this.render();
+  }
+
   async _onEditUnlock() {
     if (!game.user?.isGM) return;
     this._editUnlocked = !this._editUnlocked;
@@ -1182,6 +1542,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       this._buttonSearch = '';
       this._buttonGroupFilter = '';
       this._buttonFavoritesOnly = false;
+      this._layerDragId = null;
     }
     if (this.rendered) this.render();
   }

@@ -627,6 +627,211 @@ export class ImportManager {
    * @param {object} picker FilePicker implementation
    * @param {string} path
    */
+  /**
+   * Validate and normalize Ambient Mix links against existing ambient layers.
+   * @param {Object} rawLinks
+   * @returns {{success: boolean, links?: Object, error?: string}}
+   * @private
+   */
+  _normalizeMixLinks(rawLinks) {
+    if (!rawLinks || typeof rawLinks !== "object" || Array.isArray(rawLinks)) {
+      return { success: false, error: "Invalid links" };
+    }
+    const catalog = this.worldStore.getCatalog();
+    const layers = catalog.ambientLayers ?? {};
+    const links = {};
+    for (const [key, raw] of Object.entries(rawLinks)) {
+      if (["__proto__", "constructor", "prototype"].includes(key)) continue;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        return { success: false, error: "Invalid links" };
+      }
+      const layerId = raw.layerId || key;
+      if (!layerId || !layers[layerId]) return { success: false, error: "Layer not found" };
+      const gain = Number(raw.gain);
+      const fadeIn = Number(raw.fadeIn);
+      const fadeOut = Number(raw.fadeOut);
+      links[layerId] = {
+        layerId,
+        active: Boolean(raw.active),
+        gain: Number.isFinite(gain) ? Math.max(0, Math.min(1, gain)) : 1,
+        fadeIn: Number.isFinite(fadeIn) ? Math.max(0, Math.min(60000, fadeIn)) : 0,
+        fadeOut: Number.isFinite(fadeOut) ? Math.max(0, Math.min(60000, fadeOut)) : 0
+      };
+    }
+    return { success: true, links };
+  }
+
+  /**
+   * Create a catalog Ambient Layer from an existing library asset (GM only).
+   * Reuses an existing layer for the same asset to avoid duplicate references.
+   * @param {string} assetId
+   * @param {{name?: string}} [options]
+   */
+  async createAmbientLayer(assetId, options = {}) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const asset = catalog.assets?.[assetId];
+    if (!asset) return { success: false, error: "Asset not found" };
+    const existing = Object.values(catalog.ambientLayers ?? {}).find((layer) => layer.assetId === assetId);
+    if (existing) {
+      return { success: true, layerId: existing.id, layer: existing, existing: true };
+    }
+    const layerId = this.worldStore.generateId("layer");
+    const name = String(options.name ?? asset.name ?? "").trim().slice(0, 80) || asset.name;
+    const layer = { id: layerId, assetId, name, loopParams: { loop: true } };
+    catalog.ambientLayers[layerId] = layer;
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, layerId, layer, existing: false };
+  }
+
+  /**
+   * Update a catalog Ambient Layer label (never touches the asset file).
+   * @param {string} layerId
+   * @param {{name?: string}} patch
+   */
+  async updateAmbientLayer(layerId, patch = {}) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const layer = catalog.ambientLayers?.[layerId];
+    if (!layer) return { success: false, error: "Layer not found" };
+    const next = { ...layer };
+    if (patch.name !== undefined) {
+      const name = String(patch.name ?? "").trim();
+      if (!name || name.length > 80) return { success: false, error: "Invalid name" };
+      next.name = name;
+    }
+    catalog.ambientLayers[layerId] = next;
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, layer: next };
+  }
+
+  /**
+   * Remove a logical ambient layer; blocked while referenced by any Ambient Mix (R-08).
+   * @param {string} layerId
+   */
+  async removeAmbientLayer(layerId) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const layer = catalog.ambientLayers?.[layerId];
+    if (!layer) return { success: false, error: "Layer not found" };
+    const references = Object.values(catalog.ambientMixes ?? {})
+      .filter((mix) => mix?.links && Object.prototype.hasOwnProperty.call(mix.links, layerId))
+      .map((mix) => mix.id);
+    if (references.length) return { success: false, error: "Layer in use", references };
+    delete catalog.ambientLayers[layerId];
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, layerId, fileDeleted: false };
+  }
+
+  /**
+   * Create an empty Ambient Mix in the catalog (GM structural edit).
+   * @param {string} name
+   */
+  async createAmbientMix(name) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const label = String(name ?? "").trim();
+    if (!label || label.length > 80) return { success: false, error: "Invalid name" };
+    const duplicate = Object.values(catalog.ambientMixes ?? {})
+      .some((mix) => String(mix?.name ?? "").toLowerCase() === label.toLowerCase());
+    if (duplicate) return { success: false, error: "Mix already exists" };
+    const mixId = this.worldStore.generateId("mix");
+    const mix = { id: mixId, name: label, links: {} };
+    catalog.ambientMixes[mixId] = mix;
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, mixId, mix };
+  }
+
+  /**
+   * Update an Ambient Mix name and/or links (GM structural edit; logical only).
+   * @param {string} mixId
+   * @param {{name?: string, links?: Object}} patch
+   */
+  async updateAmbientMix(mixId, patch = {}) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const mix = catalog.ambientMixes?.[mixId];
+    if (!mix) return { success: false, error: "Mix not found" };
+    const next = { ...mix, links: { ...(mix.links ?? {}) } };
+    if (patch.name !== undefined) {
+      const label = String(patch.name ?? "").trim();
+      if (!label || label.length > 80) return { success: false, error: "Invalid name" };
+      const duplicate = Object.values(catalog.ambientMixes ?? {})
+        .some((other) => other.id !== mixId && String(other.name ?? "").toLowerCase() === label.toLowerCase());
+      if (duplicate) return { success: false, error: "Mix already exists" };
+      next.name = label;
+    }
+    if (patch.links !== undefined) {
+      const normalized = this._normalizeMixLinks(patch.links);
+      if (!normalized.success) return normalized;
+      next.links = normalized.links;
+    }
+    catalog.ambientMixes[mixId] = next;
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, mix: next };
+  }
+
+  /**
+   * Delete an Ambient Mix (logical only; layers, buttons, assets and files remain intact).
+   * @param {string} mixId
+   */
+  async deleteAmbientMix(mixId) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    if (!catalog.ambientMixes?.[mixId]) return { success: false, error: "Mix not found" };
+    delete catalog.ambientMixes[mixId];
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, mixId };
+  }
+
+  /**
+   * Explicitly persist the current operational layer state into a saved Ambient Mix (R-31).
+   * Only called from the Edit Mode save action; operational changes never edit saved mixes by themselves.
+   * @param {string} mixId
+   * @param {Object} layerState
+   */
+  async saveAmbientMix(mixId, layerState = {}) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const mix = catalog.ambientMixes?.[mixId];
+    if (!mix) return { success: false, error: "Mix not found" };
+    if (!layerState || typeof layerState !== "object" || Array.isArray(layerState)) {
+      return { success: false, error: "Invalid state" };
+    }
+    const transitionMs = Number(layerState.transitionMs);
+    const fallback = Number.isFinite(transitionMs) ? Math.max(0, transitionMs) : 0;
+    const rawLinks = {};
+    for (const [key, entry] of Object.entries(layerState)) {
+      if (["activeMixId", "transitionMs", "transitionSeq", "__proto__", "constructor", "prototype"].includes(key)) continue;
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+      const layerId = entry.layerId || key;
+      if (!catalog.ambientLayers?.[layerId]) continue;
+      const fadeIn = Number(entry.fadeIn);
+      const fadeOut = Number(entry.fadeOut);
+      const gain = Number(entry.gain);
+      rawLinks[layerId] = {
+        layerId,
+        active: Boolean(entry.active),
+        gain: Number.isFinite(gain) ? gain : 1,
+        fadeIn: Number.isFinite(fadeIn) ? fadeIn : fallback,
+        fadeOut: Number.isFinite(fadeOut) ? fadeOut : fallback
+      };
+    }
+    const normalized = this._normalizeMixLinks(rawLinks);
+    if (!normalized.success) return normalized;
+    const next = { ...mix, links: normalized.links };
+    catalog.ambientMixes[mixId] = next;
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, mix: next };
+  }
+
   async _ensureDirectory(picker, path) {
     this._ensuredDirs ??= new Set();
     if (this._ensuredDirs.has(path)) return;

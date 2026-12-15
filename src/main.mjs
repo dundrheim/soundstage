@@ -145,6 +145,8 @@ export const Soundstage = {
     const initialState = this.sessionCoordinator.getSessionState();
     this.playerMixer.syncCollectiveMix(initialState?.gmMixerState);
     this._lastStopEpoch = Number(initialState?.stopEpoch) || 0;
+    // Late joiners and reconnecting clients converge to ambient layers that are already active.
+    this._applyAmbienceState(initialState);
     this.sessionCoordinator.subscribeToPortraits((state) => {
       if (state?.type === "impulse") {
         this.sfxManager.handleImpulse(state.payload, state.senderId ?? null);
@@ -153,7 +155,7 @@ export const Soundstage = {
       if (!state) return;
       if (state.gmMixerState) this.playerMixer.syncCollectiveMix(state.gmMixerState);
 
-      // Stop All: a stopEpoch bump on any client stops local collective SFX and invalidates
+      // Stop All: a stopEpoch bump on any client stops local collective SFX/Ambience and invalidates
       // pending voices exactly once, keeping coordinator and players aligned.
       const nextEpoch = Number(state.stopEpoch) || 0;
       if (nextEpoch > this._lastStopEpoch) {
@@ -162,15 +164,32 @@ export const Soundstage = {
         this.sfxManager.stopAll().catch((error) => {
           console.warn("Soundstage | Could not stop SFX after Stop All:", error);
         });
+        this.ambienceManager.stopAll().catch((error) => {
+          console.warn("Soundstage | Could not stop Ambience after Stop All:", error);
+        });
       }
+      this._applyAmbienceState(state);
     });
 
-    // Refresh the console when the local SFX state changes (start/end/stop).
+    // Refresh the console when the local SFX/Ambience state changes (start/end/stop/error).
     this.sfxManager.onChange = () => {
+      if (this.consoleUI?.rendered) this.consoleUI.render();
+    };
+    this.ambienceManager.onChange = () => {
       if (this.consoleUI?.rendered) this.consoleUI.render();
     };
 
     console.log('Soundstage | Ready');
+  },
+
+  /** Reconcile local ambient playback with the session operational layer state. */
+  _applyAmbienceState(state) {
+    if (!this.ambienceManager || !state) return;
+    const layerState = state.layerState && typeof state.layerState === "object" ? state.layerState : {};
+    const transitionMs = Number(layerState.transitionMs) || 0;
+    this.ambienceManager.applyDesiredState(layerState, { transitionMs }).catch((error) => {
+      console.warn("Soundstage | Could not apply ambience state:", error);
+    });
   },
 
   _registerHooks() {

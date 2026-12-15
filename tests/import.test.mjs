@@ -299,6 +299,86 @@ test("groups can be renamed and deleted without deleting buttons or files", asyn
   assert.equal((await importer.deleteGroup("default", groupB.groupId)).error, "Permission denied");
 });
 
+test("ambient layers and mixes CRUD validate references and never delete assets/files", async () => {
+  const { importer, store, uploaded } = await setup();
+  const [rain] = await importer.importFiles([{ name: "rain.ogg", size: 5, type: "audio/ogg" }]);
+  const [fire] = await importer.importFiles([{ name: "fire.ogg", size: 5, type: "audio/ogg" }]);
+
+  const rainLayer = await importer.createAmbientLayer(rain.assetId);
+  assert.equal(rainLayer.success, true);
+  assert.equal(rainLayer.existing, false);
+  const again = await importer.createAmbientLayer(rain.assetId);
+  assert.equal(again.success, true);
+  assert.equal(again.existing, true);
+  assert.equal(again.layerId, rainLayer.layerId, "same asset reuses the layer reference");
+  const fireLayer = await importer.createAmbientLayer(fire.assetId);
+
+  const mix = await importer.createAmbientMix("Storm");
+  assert.equal(mix.success, true);
+  assert.equal((await importer.createAmbientMix("Storm")).error, "Mix already exists");
+  assert.equal((await importer.createAmbientMix("   ")).success, false);
+
+  const invalid = await importer.updateAmbientMix(mix.mixId, {
+    links: { nope: { layerId: "nope", active: true, gain: 1 } }
+  });
+  assert.equal(invalid.success, false);
+  assert.equal(invalid.error, "Layer not found");
+
+  const updated = await importer.updateAmbientMix(mix.mixId, {
+    links: {
+      [rainLayer.layerId]: { layerId: rainLayer.layerId, active: true, gain: 2, fadeIn: 500, fadeOut: 300 }
+    }
+  });
+  assert.equal(updated.success, true);
+  assert.equal(updated.mix.links[rainLayer.layerId].gain, 1, "gain is clamped");
+  assert.equal(updated.mix.links[rainLayer.layerId].fadeIn, 500);
+
+  const blockedAsset = await importer.removeAsset(rain.assetId);
+  assert.equal(blockedAsset.success, false);
+  assert.ok(blockedAsset.references.includes(`layer:${rainLayer.layerId}`));
+
+  const blockedLayer = await importer.removeAmbientLayer(rainLayer.layerId);
+  assert.equal(blockedLayer.success, false);
+  assert.equal(blockedLayer.error, "Layer in use");
+  assert.deepEqual(blockedLayer.references, [mix.mixId]);
+  assert.ok(store.getCatalog().ambientLayers[rainLayer.layerId]);
+
+  // Explicit save copies operational state into the saved mix without touching the asset.
+  const saved = await importer.saveAmbientMix(mix.mixId, {
+    activeMixId: mix.mixId,
+    transitionMs: 400,
+    [rainLayer.layerId]: { layerId: rainLayer.layerId, active: false, gain: 0.25, fadeIn: 400, fadeOut: 400 },
+    [fireLayer.layerId]: { layerId: fireLayer.layerId, active: true, gain: 0.75, fadeIn: 400, fadeOut: 400 }
+  });
+  assert.equal(saved.success, true);
+  assert.deepEqual(Object.keys(saved.mix.links).sort(), [fireLayer.layerId, rainLayer.layerId].sort());
+  assert.equal(saved.mix.links[rainLayer.layerId].active, false);
+  assert.equal(saved.mix.links[fireLayer.layerId].gain, 0.75);
+  assert.equal(store.getCatalog().ambientMixLinksSnapshot, undefined);
+
+  const renamed = await importer.updateAmbientLayer(fireLayer.layerId, { name: "Embers" });
+  assert.equal(renamed.success, true);
+  assert.equal(renamed.layer.name, "Embers");
+
+  const uploadsBefore = uploaded.length;
+  const deletedMix = await importer.deleteAmbientMix(mix.mixId);
+  assert.equal(deletedMix.success, true);
+  assert.equal(store.getCatalog().ambientMixes[mix.mixId], undefined);
+  assert.equal((await importer.removeAmbientLayer(rainLayer.layerId)).success, true);
+  assert.equal((await importer.removeAmbientLayer(fireLayer.layerId)).success, true);
+  assert.ok(store.getCatalog().assets[rain.assetId], "asset stays after layer/mix removal");
+  assert.ok(store.getCatalog().assets[fire.assetId], "asset stays after layer/mix removal");
+  assert.equal(uploaded.length, uploadsBefore, "no physical file operation");
+
+  globalThis.game.user = { id: "player1", isGM: false };
+  assert.equal((await importer.createAmbientLayer(rain.assetId)).error, "Permission denied");
+  assert.equal((await importer.createAmbientMix("Nope")).error, "Permission denied");
+  assert.equal((await importer.updateAmbientMix("m", { name: "Nope" })).error, "Permission denied");
+  assert.equal((await importer.deleteAmbientMix("m")).error, "Permission denied");
+  assert.equal((await importer.saveAmbientMix("m", {})).error, "Permission denied");
+  assert.equal((await importer.removeAmbientLayer("l")).error, "Permission denied");
+});
+
 test("catalog mutations require GM permission", async () => {
   const { importer, store } = await setup();
   const [imported] = await importer.importFiles([{ name: "hit.ogg", size: 5, type: "audio/ogg" }]);

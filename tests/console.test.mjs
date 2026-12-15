@@ -384,6 +384,190 @@ test("group rename/delete and image upload require Live edit unlock and call Imp
   assert.equal(app._buttonGroupFilter, "");
 });
 
+test("_prepareContext projects ambience mixes, layers, transition and compact monitor states", async () => {
+  globalThis.game.user = { id: "gm1", isGM: true };
+  const sessionState = {
+    mode: "soundstage",
+    suspended: false,
+    gmMixerState: { master: 1, sfx: 1, ambience: 1, music: 1, mute: false },
+    boardState: { activeBoardId: "default" },
+    layerState: {
+      activeMixId: "m1",
+      transitionMs: 1200,
+      l1: { layerId: "l1", active: true, gain: 0.8, fadeIn: 1200, fadeOut: 1200 },
+      l2: { layerId: "l2", active: false, gain: 0.3, fadeIn: 1200, fadeOut: 1200 }
+    }
+  };
+  const catalog = {
+    soundscapes: {},
+    assets: {
+      a1: { id: "a1", name: "Rain Audio", categories: ["ambience"], tags: [] },
+      a2: { id: "a2", name: "Wind Audio", categories: ["ambience"], tags: [] }
+    },
+    ambientLayers: {
+      l1: { id: "l1", assetId: "a1", name: "Rain", loopParams: { loop: true } },
+      l2: { id: "l2", assetId: "a2", name: "Wind", loopParams: { loop: true } }
+    },
+    ambientMixes: {
+      m1: { id: "m1", name: "Storm", links: { l1: { layerId: "l1", active: true, gain: 0.8 }, l2: { layerId: "l2", active: false, gain: 0.3 } } },
+      m2: { id: "m2", name: "Camp", links: {} }
+    }
+  };
+  const app = new ConsoleUI({
+    sessionCoordinator: {
+      getSessionState: () => sessionState,
+      subscribeToPortraits: () => () => {},
+      submitCommand: async (command) => ({ success: true, command })
+    },
+    worldStore: { getCatalog: () => catalog },
+    library: {
+      getAssets: () => Object.values(catalog.assets),
+      getAllTags: () => [],
+      getFavorites: () => [],
+      getButtonFavorites: () => [],
+      getAssetReferences: () => [],
+      getSoundboard: () => null,
+      getGroupsForBoard: () => [],
+      getButtonsForBoard: () => [],
+      getAsset: (id) => catalog.assets[id] ?? null,
+      getMix: (id) => catalog.ambientMixes[id] ?? null
+    },
+    sfxManager: { getActiveVoices: () => [] },
+    ambienceManager: {
+      getLayerStates: () => ({
+        l1: { state: "playing", error: null },
+        l2: { state: "error", error: "Asset not found" }
+      }),
+      isPreviewing: (id) => id === "l1"
+    }
+  });
+  await app.initialize();
+  app._activeTab = "ambience";
+
+  const context = await app._prepareContext({});
+  assert.equal(context.activeAmbientMixId, "m1");
+  assert.equal(context.selectedAmbientMix.name, "Storm");
+  assert.deepEqual(context.ambientMixes.map((m) => m.id), ["m1", "m2"]);
+  assert.equal(context.ambientMixes.find((m) => m.id === "m1").selected, true);
+  assert.equal(context.ambientTransitionSeconds, "1.2");
+  assert.equal(context.ambientTransitionPercent, 12);
+
+  const rain = context.ambientLayers.find((l) => l.id === "l1");
+  assert.equal(rain.active, true);
+  assert.equal(rain.playing, true);
+  assert.equal(rain.percent, 80);
+  assert.equal(rain.inMix, true);
+  assert.equal(rain.mixActive, true);
+  assert.equal(rain.previewing, true);
+  assert.equal(rain.assetName, "Rain Audio");
+
+  const wind = context.ambientLayers.find((l) => l.id === "l2");
+  assert.equal(wind.active, false);
+  assert.equal(wind.error, true);
+  assert.equal(wind.errorMessage, "Asset not found");
+  assert.equal(wind.inMix, true);
+  assert.equal(wind.mixActive, false);
+  assert.equal(wind.percent, 30);
+
+  app._activeTab = "sfx";
+  const monitorContext = await app._prepareContext({});
+  const monitor = monitorContext.monitors.find((m) => m.id === "ambience");
+  assert.ok(monitor);
+  assert.equal(monitor.items.length, 1);
+  assert.equal(monitor.items[0].layerId, "l1");
+});
+
+test("ambience operational and structural actions enforce edit unlock and submit/persist correctly", async () => {
+  globalThis.game.user = { id: "gm1", isGM: true };
+  const submitted = [];
+  const calls = { createAmbientLayer: [], removeAmbientLayer: [], createAmbientMix: [], updateAmbientMix: [], deleteAmbientMix: [], saveAmbientMix: [], preview: [] };
+  const layerState = { activeMixId: "m1", transitionMs: 800, l1: { layerId: "l1", active: true, gain: 0.6 } };
+  const soundstage = {
+    sessionCoordinator: {
+      getSessionState: () => ({ layerState }),
+      subscribeToPortraits: () => () => {},
+      submitCommand: async (command) => { submitted.push(command); return { success: true }; }
+    },
+    worldStore: { getCatalog: () => ({ soundscapes: {} }) },
+    library: {
+      getAssets: () => [], getAllTags: () => [], getFavorites: () => [], getButtonFavorites: () => [],
+      getAssetReferences: () => [], getSoundboard: () => null, getGroupsForBoard: () => [], getButtonsForBoard: () => [],
+      getMix: () => ({ id: "m1", name: "Storm", links: { l1: { layerId: "l1", active: true, gain: 0.6, fadeIn: 100, fadeOut: 100 } } })
+    },
+    sfxManager: { getActiveVoices: () => [] },
+    ambienceManager: {
+      getLayerStates: () => ({}),
+      previewLayer: async (id) => { calls.preview.push(id); return { success: true }; }
+    },
+    importManager: {
+      createAmbientLayer: async (...args) => { calls.createAmbientLayer.push(args); return { success: true, layerId: "l9", layer: { id: "l9", name: "L9" } }; },
+      removeAmbientLayer: async (id) => { calls.removeAmbientLayer.push(id); return { success: true }; },
+      createAmbientMix: async (...args) => { calls.createAmbientMix.push(args); return { success: true, mixId: "m9", mix: { id: "m9", name: args[0] } }; },
+      updateAmbientMix: async (...args) => { calls.updateAmbientMix.push(args); return { success: true }; },
+      deleteAmbientMix: async (id) => { calls.deleteAmbientMix.push(id); return { success: true }; },
+      saveAmbientMix: async (...args) => { calls.saveAmbientMix.push(args); return { success: true }; }
+    }
+  };
+  const app = new ConsoleUI(soundstage);
+  await app.initialize();
+  app.element = {
+    querySelector: (selector) => {
+      if (selector.includes("new-mix")) return { value: "New Mix" };
+      if (selector.includes("mix-name")) return { value: "Renamed" };
+      return null;
+    },
+    querySelectorAll: () => []
+  };
+
+  await app._onAmbienceToggle({}, "l1", "false");
+  await app._onAmbienceMixChange("m1");
+  await app._onAmbienceTransitionChange("2.5");
+  assert.deepEqual(submitted.map((c) => c.type), ["setLayerActive", "applyMix", "setAmbienceTransition"]);
+  assert.equal(submitted[0].active, false);
+  assert.equal(submitted[2].transitionMs, 2500);
+  assert.equal((await app._onAmbienceMixSave()).error, "Permission denied");
+  await app._onAmbienceLayerAdd({}, "a1");
+  await app._onAmbienceLayerDelete({}, "l1");
+  await app._onAmbienceMixCreate();
+  await app._onAmbienceMixRename();
+  await app._onAmbienceMixDelete();
+  await app._onAmbienceLinkToggle({}, "l1", false);
+  assert.equal(calls.createAmbientLayer.length, 0);
+  assert.equal(calls.saveAmbientMix.length, 0);
+
+  app._editUnlocked = true;
+  const input = { value: "0.25", dataset: { layerId: "l1" }, style: { setProperty() {} }, closest: () => null, ownerDocument: { activeElement: null } };
+  app._onAmbienceGainInput(input, "l1");
+  assert.equal(app._layerDragId, "l1");
+  await app._onAmbienceGainCommit(input, "l1");
+  assert.equal(app._layerDragId, null);
+  assert.equal(submitted.at(-1).type, "setLayerGain");
+  assert.equal(submitted.at(-1).gain, 0.25);
+
+  const save = await app._onAmbienceMixSave();
+  assert.equal(save.success, true);
+  assert.equal(calls.saveAmbientMix[0][0], "m1");
+  assert.equal(calls.saveAmbientMix[0][1].l1.gain, 0.6);
+
+  await app._onAmbienceLayerAdd({}, "a1");
+  await app._onAmbienceLayerDelete({}, "l1");
+  await app._onAmbienceMixCreate();
+  await app._onAmbienceMixRename();
+  await app._onAmbienceLinkToggle({}, "l1", false);
+  await app._onAmbienceLinkToggle({}, "l1", true);
+  await app._onAmbienceMixDelete();
+  await app._onAmbiencePreview({}, "l1");
+  assert.deepEqual(calls.createAmbientLayer, [["a1"]]);
+  assert.deepEqual(calls.removeAmbientLayer, ["l1"]);
+  assert.deepEqual(calls.createAmbientMix, [["New Mix"]]);
+  assert.equal(calls.updateAmbientMix.length, 3);
+  assert.equal(calls.updateAmbientMix[0][1].name, "Renamed");
+  assert.equal(calls.updateAmbientMix[1][1].links.l1, undefined);
+  assert.ok(calls.updateAmbientMix[2][1].links.l1);
+  assert.deepEqual(calls.deleteAmbientMix, ["m1"]);
+  assert.deepEqual(calls.preview, ["l1"]);
+});
+
 test("_prepareContext exposes library assets and soundboard buttons with playing state", async () => {
   globalThis.game.user = { id: "gm1", isGM: true };
   const app = new ConsoleUI({

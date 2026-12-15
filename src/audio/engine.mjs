@@ -96,6 +96,31 @@ export class AudioEngine {
     if (voice && typeof callback === "function") voice._endCallbacks.push(callback);
   }
 
+  /** Load a voice without starting it (allows callers to cancel pending starts). */
+  async loadVoice(instanceId) {
+    const voice = this._voices.get(instanceId);
+    if (!voice) return false;
+    if (voice.generation !== this._generation) {
+      this._cleanupVoice(instanceId);
+      return false;
+    }
+    if (voice._loaded) return true;
+    try {
+      await voice.sound.load();
+      voice._loaded = true;
+      if (voice.generation !== this._generation) {
+        this._cleanupVoice(instanceId);
+        return false;
+      }
+      return true;
+    } catch (error) {
+      voice.state = "error";
+      voice.error = error.message;
+      console.warn("Soundstage | Failed to load voice:", error);
+      return false;
+    }
+  }
+
   /** Load and start a voice. options: {offset=0, fadeMs=0}. */
   async play(instanceId, options = {}) {
     const voice = this._voices.get(instanceId);
@@ -108,13 +133,10 @@ export class AudioEngine {
 
     try {
       if (!voice._loaded) {
-        await voice.sound.load();
-        voice._loaded = true;
-        if (voice.generation !== this._generation) {
-          this._cleanupVoice(instanceId);
-          return false;
-        }
+        const loaded = await this.loadVoice(instanceId);
+        if (!loaded) return false;
       }
+      if (!this._voices.has(instanceId)) return false;
 
       if (!voice._endListener) {
         voice._endListener = () => this._handleEnd(instanceId);

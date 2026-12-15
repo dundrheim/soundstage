@@ -158,3 +158,16 @@ Sem release.
 - **Evidência/documentação:** `docs/evidence/E0.md` (Runtime Feedback 06), `tests/runtime.md`, `PROJECT_CONTEXT.md`, `README.md`, `REQUIREMENTS_TRACEABILITY.md`. Audibilidade física não comprovada; Q-07/Q-11 permanecem abertas.
 
 Sem release.
+
+## 15/12/2026 · RF06 — Ambience (checkpoint parcial; branch: soundstage-premium)
+
+- Implementação do canal Ambience: camadas com loop contínuo, ganho por camada, fade in/out, preservação de camadas compartilhadas na troca de mix, reconciliação do estado de sessão por cliente, prévia exclusiva do GM, Stop All e tratamento de cargas pendentes em `src/audio/ambience.mjs`, `src/audio/engine.mjs`, `src/director/director.mjs`, `src/session/coordinator.mjs` e `src/main.mjs`.
+- Gestão estrutural no catálogo: CRUD lógico de camadas e Ambient Mixes, bloqueio de exclusão referenciada e salvamento explícito do mix em `src/world/import.mjs`.
+- UI da aba Ambience: seletor de mix, transição, lista de camadas, ganho, preview, monitores, ações de Edit Mode e textos em `en`/`pt-BR` (`src/ui/console.mjs`, `templates/console.hbs`, `styles/soundstage.css`, `lang/`).
+- Testes: **100 testes unitários aprovados** (`node --test tests/*.test.mjs`, execução anterior à suspensão), incluindo `tests/ambience.test.mjs`.
+- Validação manual da responsável pelo produto: reprodução e **audibilidade de uma camada de Ambience** confirmadas no Foundry real.
+- Pendência de QA: E2E multicliente `tests/e2e/soundstage.rf06.mjs` aprovou as duas primeiras etapas e falhou na terceira (`waitForFunction: Timeout 12000ms exceeded` em `waitLayers`), com causa ainda não determinada; investigação suspensa, sem alteração do motor de áudio e com o teste preservado para o QA final.
+- Pendências SFX autorizadas anteriormente (D-SFX-01 a D-SFX-04) confirmadas e preservadas.
+- Evidências em `docs/evidence/E0.md` (Runtime Feedback 07) e screenshot `docs/evidence/screenshots/rf06-ambience-900x600.png`.
+
+Sem release.

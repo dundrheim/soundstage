@@ -3,6 +3,19 @@
  * Resolves combined target state for all channels based on context.
  */
 
+const clamp01 = (value, fallback = 1) => {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.max(0, Math.min(1, number));
+};
+
+const nonNegative = (value, fallback = 0) => {
+  if (value === undefined || value === null || value === "") return fallback;
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.max(0, number);
+};
+
 export class SoundscapeDirector {
   /**
    * @param {Library} library
@@ -51,8 +64,7 @@ export class SoundscapeDirector {
 
     // Ambience Mix
     if (channels.ambience?.mixId) {
-      await this.ambienceManager.applyMix(channels.ambience.mixId);
-      sessionState.layerState.activeMixId = channels.ambience.mixId;
+      await this.applyAmbienceMix(sessionState, channels.ambience.mixId);
     }
 
     // Music
@@ -72,6 +84,48 @@ export class SoundscapeDirector {
     this.coordinator.updateSessionState(sessionState);
 
     return { success: true };
+  }
+
+  /**
+   * Apply a saved Ambient Mix to the session operational state and local manager.
+   * Shared active layers are preserved by the AmbienceManager reconciler (R-14).
+   * The saved mix in the catalog is never modified (R-31).
+   * @param {Object} sessionState
+   * @param {string} mixId
+   * @param {number|null} [transitionMs=null]
+   * @returns {Promise<boolean>}
+   */
+  async applyAmbienceMix(sessionState, mixId, transitionMs = null) {
+    const mix = this.library?.getMix?.(mixId);
+    if (!mix) return false;
+    const ms = Math.min(10000, nonNegative(
+      transitionMs ?? sessionState?.layerState?.transitionMs,
+      1000
+    ));
+    const nextLayerState = {
+      activeMixId: mixId,
+      transitionMs: ms,
+      transitionSeq: (Number(sessionState?.layerState?.transitionSeq) || 0) + 1
+    };
+    for (const [key, link] of Object.entries(mix.links ?? {})) {
+      if (!link || typeof link !== "object") continue;
+      const layerId = link.layerId || key;
+      if (!layerId) continue;
+      nextLayerState[layerId] = {
+        layerId,
+        active: Boolean(link.active),
+        gain: clamp01(link.gain, 1),
+        fadeIn: nonNegative(link.fadeIn, ms),
+        fadeOut: nonNegative(link.fadeOut, ms)
+      };
+    }
+    if (sessionState) sessionState.layerState = nextLayerState;
+    if (typeof this.ambienceManager?.applyDesiredState === "function") {
+      await this.ambienceManager.applyDesiredState(nextLayerState, { transitionMs: ms });
+    } else {
+      await this.ambienceManager?.applyMix?.(mixId);
+    }
+    return true;
   }
 
   /**
@@ -100,8 +154,7 @@ export class SoundscapeDirector {
     const combatConfig = soundscape.combatConfig;
 
     if (combatConfig.ambience?.mixId && !sessionState.musicOverride) {
-      await this.ambienceManager.applyMix(combatConfig.ambience.mixId);
-      sessionState.layerState.activeMixId = combatConfig.ambience.mixId;
+      await this.applyAmbienceMix(sessionState, combatConfig.ambience.mixId);
     }
 
     if (combatConfig.music?.playlistId && !sessionState.musicOverride) {
@@ -135,8 +188,7 @@ export class SoundscapeDirector {
       : null;
 
     if (soundscape?.channels?.ambience?.mixId) {
-      await this.ambienceManager.applyMix(soundscape.channels.ambience.mixId);
-      sessionState.layerState.activeMixId = soundscape.channels.ambience.mixId;
+      await this.applyAmbienceMix(sessionState, soundscape.channels.ambience.mixId);
     }
 
     sessionState.activeCombatId = null;

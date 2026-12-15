@@ -139,6 +139,69 @@ test("console.hbs keeps structural edit affordances hidden while Live edit is lo
   assert.equal(html.includes("data-action=\"assetDelete\""), false);
 });
 
+test("console.hbs renders ambience controls and protects structural mix editing by Edit Mode", { skip: !hasHandlebars }, () => {
+  const context = {
+    ...baseContext(),
+    activeTab: "ambience",
+    activeSfx: false,
+    activeAmbience: true,
+    showGridEdit: true,
+    activeAmbientMixId: "m1",
+    ambientMixes: [{ id: "m1", name: "Storm", selected: true }, { id: "m2", name: "Camp", selected: false }],
+    selectedAmbientMix: { id: "m1", name: "Storm" },
+    ambientTransitionSeconds: "1.2",
+    ambientTransitionPercent: 12,
+    ambientActiveLabel: "1 active",
+    ambientStatusText: "1 active",
+    ambientLayers: [
+      {
+        id: "l1", name: "Rain", assetName: "Rain Audio", active: true, gain: 0.8, percent: 80,
+        state: "playing", playing: true, inMix: true, mixActive: true, previewing: false
+      },
+      {
+        id: "l2", name: "Wind", assetName: "Wind Audio", active: false, gain: 0.3, percent: 30,
+        state: "error", error: true, errorMessage: "Asset not found", inMix: false
+      }
+    ],
+    monitors: [{
+      id: "ambience", label: "Ambience", icon: "fa-solid fa-water",
+      items: [{ id: "l1", layerId: "l1", label: "Rain" }]
+    }]
+  };
+  const html = renderConsole(context);
+  assert.ok(html.includes('data-tab-panel="ambience"'));
+  assert.ok(html.includes('data-action="ambienceMixChange"'));
+  assert.ok(html.includes("data-ss-amb-transition"));
+  assert.ok(html.includes('data-action="ambienceGain"'));
+  assert.ok(html.includes('data-action="ambienceToggle"'));
+  assert.ok(html.includes('data-action="ambiencePreview"'));
+  assert.ok(html.includes('data-action="ambienceMixCreate"'));
+  assert.ok(html.includes('data-action="ambienceMixRename"'));
+  assert.ok(html.includes('data-action="ambienceMixSave"'));
+  assert.ok(html.includes('data-action="ambienceMixDelete"'));
+  assert.ok(html.includes('data-action="ambienceLinkAdd"'));
+  assert.ok(html.includes('data-action="ambienceLinkRemove"'));
+  assert.ok(html.includes('data-action="ambienceLayerDelete"'));
+  assert.ok(html.includes('data-action="ambienceLayerAdd"'));
+  assert.ok(html.includes('data-action="ambienceToggle" data-layer-id="l1" data-active="false"'));
+  assert.ok(html.includes("state-playing"));
+  assert.ok(html.includes("Asset not found"));
+  assert.equal(html.includes("<!--AMB_ROWS-->"), false);
+
+  const locked = renderConsole({ ...context, showGridEdit: false });
+  assert.ok(locked.includes('data-action="ambienceGain"'));
+  assert.ok(locked.includes('data-action="ambienceToggle"'));
+  assert.ok(locked.includes('data-action="ambienceMixChange"'));
+  assert.equal(locked.includes('data-action="ambienceMixCreate"'), false);
+  assert.equal(locked.includes('data-action="ambienceMixRename"'), false);
+  assert.equal(locked.includes('data-action="ambienceMixSave"'), false);
+  assert.equal(locked.includes('data-action="ambienceMixDelete"'), false);
+  assert.equal(locked.includes('data-action="ambienceLinkAdd"'), false);
+  assert.equal(locked.includes('data-action="ambienceLinkRemove"'), false);
+  assert.equal(locked.includes('data-action="ambienceLayerDelete"'), false);
+  assert.equal(locked.includes('data-action="ambienceLayerAdd"'), false);
+});
+
 test("console.hbs renders empty hints without assets or buttons", { skip: !hasHandlebars }, () => {
   const context = { ...baseContext(), libraryAssets: [], sfxButtons: [], userIsGM: false };
   const html = renderConsole(context);

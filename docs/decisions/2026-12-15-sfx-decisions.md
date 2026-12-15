@@ -18,3 +18,9 @@ A RuleSpec `SS-FUNC-001 rev. 0.5` permanece preservada sem alteração (R/P/Q ma
 - Exclusão de asset continua bloqueada enquanto houver referências (botão, camada ou faixa).
 - Remoções lógicas nunca apagam arquivos físicos.
 - Esquemas inseguros de imagem (`javascript:`, `data:`, etc.) continuam rejeitados.
+
+## Estado no checkpoint RF06 (15/12/2026)
+
+D-SFX-01 a D-SFX-04 confirmadas como implementadas e preservadas no checkpoint RF06
+(branch `soundstage-premium`), sem alteração de escopo. A validação E2E RF06 do canal
+Ambience permanece pendente de QA; nenhuma decisão de SFX foi alterada.

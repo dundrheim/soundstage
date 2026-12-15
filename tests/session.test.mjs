@@ -290,6 +290,90 @@ test("mixer state sanitizes unknown keys and clamps values", async () => {
   assert.equal(mixer.bogus, undefined);
 });
 
+test("ambience commands update operational state, preserve saved mixes and reject unauthorized senders", async () => {
+  const { settingsStore } = installFakeFoundry();
+  settingsStore.set("soundstage.permissionPolicy", { revision: 0, rules: {} });
+  const layers = {
+    l1: { id: "l1", assetId: "a1", name: "Rain" },
+    l2: { id: "l2", assetId: "a2", name: "Wind" }
+  };
+  const mixes = {
+    m1: {
+      id: "m1",
+      name: "Storm",
+      links: {
+        l1: { layerId: "l1", active: true, gain: 0.8, fadeIn: 200, fadeOut: 150 },
+        l2: { layerId: "l2", active: true, gain: 0.5, fadeIn: 200, fadeOut: 150 }
+      }
+    },
+    m2: {
+      id: "m2",
+      name: "Camp",
+      links: { l1: { layerId: "l1", active: true, gain: 0.4, fadeIn: 0, fadeOut: 0 } }
+    }
+  };
+  const applied = [];
+  const manager = {
+    applyDesiredState: async (layerState, options) => { applied.push({ layerState: JSON.parse(JSON.stringify(layerState)), options }); }
+  };
+  const director = {
+    library: { getMix: (id) => mixes[id] ?? null, getLayer: (id) => layers[id] ?? null },
+    ambienceManager: manager,
+    stopAll: async () => ({ success: true })
+  };
+  const transport = makeTransport();
+  const policy = new PermissionManager({ getRevision: () => 0 });
+  const coordinator = new SessionCoordinator(transport, policy, { getRevision: () => 0 }, director);
+  await coordinator.initialize();
+  const savedMixesBefore = JSON.stringify(mixes);
+
+  const appliedMix = await coordinator.submitCommand({ type: "applyMix", mixId: "m1", transitionMs: 500 });
+  assert.equal(appliedMix.success, true);
+  let state = coordinator.getSessionState();
+  assert.equal(state.layerState.activeMixId, "m1");
+  assert.equal(state.layerState.transitionMs, 500);
+  assert.equal(state.layerState.l1.active, true);
+  assert.equal(state.layerState.l1.gain, 0.8);
+  assert.equal(state.layerState.l1.fadeIn, 200);
+  assert.equal(state.layerState.l2.fadeOut, 150);
+  assert.equal(applied.at(-1).options.transitionMs, 500);
+
+  await coordinator.submitCommand({ type: "setLayerGain", layerId: "l1", gain: 0.3, fadeMs: 0 });
+  state = coordinator.getSessionState();
+  assert.equal(state.layerState.l1.gain, 0.3);
+  assert.equal(state.layerState.l1.active, true);
+
+  await coordinator.submitCommand({ type: "setLayerActive", layerId: "l2", active: false, fadeMs: 250 });
+  state = coordinator.getSessionState();
+  assert.equal(state.layerState.l2.active, false);
+  assert.equal(state.layerState.l2.fadeOut, 250);
+
+  await coordinator.submitCommand({ type: "setAmbienceTransition", transitionMs: 1500 });
+  assert.equal(coordinator.getSessionState().layerState.transitionMs, 1500);
+
+  const denied = await coordinator.submitCommand({ type: "setLayerActive", layerId: "l1", active: false, authorId: "player1" });
+  assert.equal(denied.success, false);
+  assert.equal(denied.error, "Permission denied");
+  assert.equal(coordinator.getSessionState().layerState.l1.active, true);
+
+  const missing = await coordinator.submitCommand({ type: "applyMix", mixId: "nope" });
+  assert.equal(missing.success, false);
+  assert.equal(missing.error, "Mix not found");
+
+  const [rapidA, rapidB] = await Promise.all([
+    coordinator.submitCommand({ type: "applyMix", mixId: "m1" }),
+    coordinator.submitCommand({ type: "applyMix", mixId: "m2" })
+  ]);
+  assert.equal(rapidA.success, true);
+  assert.equal(rapidB.success, true);
+  state = coordinator.getSessionState();
+  assert.equal(state.layerState.activeMixId, "m2");
+  assert.equal(state.layerState.l2, undefined, "layers absent from the new mix leave operational state");
+  assert.equal(state.layerState.l1.gain, 0.4);
+
+  assert.equal(JSON.stringify(mixes), savedMixesBefore, "saved ambient mixes are never modified by commands");
+});
+
 test("mandate change increments revision and broadcasts; losing mandate requests portrait", async () => {
   const { coordinator, transport } = setup();
   await coordinator.initialize();

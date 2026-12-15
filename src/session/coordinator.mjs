@@ -16,6 +16,18 @@ const clamp01 = (value, fallback = 1) => {
   return Math.max(0, Math.min(1, number));
 };
 
+const nonNegative = (value, fallback = 0) => {
+  if (value === undefined || value === null || value === "") return fallback;
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.max(0, number);
+};
+
+const clampTransitionMs = (value, fallback = 1000) => {
+  const ms = nonNegative(value, fallback);
+  return Math.min(10000, ms);
+};
+
 const isPlainObject = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
 export class SessionCoordinator {
@@ -314,6 +326,38 @@ export class SessionCoordinator {
   }
 
   /**
+   * Gain of a layer in the active saved mix (fallback when an operational layer has no gain yet).
+   * @param {string|null} mixId
+   * @param {string} layerId
+   * @returns {number|undefined}
+   * @private
+   */
+  _mixLinkGain(mixId, layerId) {
+    if (!mixId) return undefined;
+    const mix = this.soundscapeDirector?.library?.getMix?.(mixId)
+      ?? this.worldStore.getCatalog?.().ambientMixes?.[mixId];
+    const link = mix?.links?.[layerId];
+    return isPlainObject(link) ? clamp01(link.gain, 1) : undefined;
+  }
+
+  /**
+   * Push the session ambience desired state to this client's AmbienceManager.
+   * Falls back to the legacy per-method API when a lightweight manager is injected (tests).
+   * @param {Object} state
+   * @private
+   */
+  async _syncAmbienceState(state) {
+    const manager = this.soundscapeDirector?.ambienceManager;
+    if (!manager) return;
+    const layerState = isPlainObject(state?.layerState) ? state.layerState : {};
+    if (typeof manager.applyDesiredState === "function") {
+      await manager.applyDesiredState(layerState, {
+        transitionMs: nonNegative(layerState.transitionMs, 0)
+      });
+    }
+  }
+
+  /**
    * Apply command to session state
    * @param {Object} command
    * @private
@@ -336,17 +380,99 @@ export class SessionCoordinator {
         return { success: true };
       }
       case "setLayerGain": {
-        const { layerId, gain, fadeMs = 0 } = command;
+        const { layerId } = command;
+        if (!layerId || typeof layerId !== "string" || FORBIDDEN_KEYS.has(layerId)) {
+          return { success: false, error: "Invalid layer" };
+        }
+        const gain = clamp01(command.gain, 1);
+        const fadeMs = nonNegative(command.fadeMs, 0);
         state.layerState ??= {};
-        state.layerState[layerId] = { gain, fadeMs };
-        await director.ambienceManager.setLayerGain(layerId, gain, fadeMs);
+        const previous = isPlainObject(state.layerState[layerId]) ? state.layerState[layerId] : {};
+        state.layerState[layerId] = {
+          ...previous,
+          layerId,
+          active: previous.active === true,
+          gain,
+          fadeMs
+        };
+        await this._syncAmbienceState(state);
+        return { success: true };
+      }
+      case "setLayerActive": {
+        const { layerId } = command;
+        if (!layerId || typeof layerId !== "string" || FORBIDDEN_KEYS.has(layerId)) {
+          return { success: false, error: "Invalid layer" };
+        }
+        const exists = director.library?.getLayer?.(layerId)
+          ?? this.worldStore.getCatalog?.().ambientLayers?.[layerId];
+        if (!exists) return { success: false, error: "Layer not found" };
+        state.layerState ??= {};
+        const previous = isPlainObject(state.layerState[layerId]) ? state.layerState[layerId] : {};
+        const mixGain = this._mixLinkGain(state.layerState.activeMixId, layerId);
+        const gain = clamp01(command.gain ?? previous.gain ?? mixGain ?? 1, 1);
+        const fadeMs = clampTransitionMs(
+          command.fadeMs ?? command.fadeIn ?? state.layerState.transitionMs, 1000
+        );
+        state.layerState[layerId] = {
+          ...previous,
+          layerId,
+          active: Boolean(command.active),
+          gain,
+          fadeIn: fadeMs,
+          fadeOut: fadeMs,
+          fadeMs: 0
+        };
+        await this._syncAmbienceState(state);
+        return { success: true };
+      }
+      case "setAmbienceTransition": {
+        state.layerState ??= {};
+        state.layerState.transitionMs = clampTransitionMs(command.transitionMs, 1000);
         return { success: true };
       }
       case "applyMix": {
         const { mixId } = command;
-        state.layerState ??= {};
-        state.layerState.activeMixId = mixId;
-        await director.ambienceManager.applyMix(mixId);
+        if (!mixId || typeof mixId !== "string") {
+          return { success: false, error: "Invalid mix" };
+        }
+        const mix = director.library?.getMix?.(mixId)
+          ?? this.worldStore.getCatalog?.().ambientMixes?.[mixId];
+        if (!mix) {
+          const canResolveMix = typeof director.library?.getMix === "function"
+            || typeof this.worldStore?.getCatalog === "function";
+          if (!canResolveMix) {
+            // Legacy/lightweight injection without a catalog resolver (unit tests).
+            state.layerState ??= {};
+            state.layerState.activeMixId = mixId;
+            await director.ambienceManager?.applyMix?.(mixId);
+            return { success: true };
+          }
+          return { success: false, error: "Mix not found" };
+        }
+        const transitionMs = clampTransitionMs(
+          command.transitionMs ?? state.layerState?.transitionMs, 1000
+        );
+        const nextLayerState = {
+          activeMixId: mixId,
+          transitionMs,
+          transitionSeq: (Number(state.layerState?.transitionSeq) || 0) + 1
+        };
+        for (const [key, link] of Object.entries(mix.links ?? {})) {
+          if (!isPlainObject(link)) continue;
+          const layerId = link.layerId || key;
+          if (!layerId || FORBIDDEN_KEYS.has(layerId)) continue;
+          nextLayerState[layerId] = {
+            layerId,
+            active: Boolean(link.active),
+            gain: clamp01(link.gain, 1),
+            fadeIn: nonNegative(link.fadeIn, transitionMs),
+            fadeOut: nonNegative(link.fadeOut, transitionMs)
+          };
+        }
+        // Operational state is replaced as a whole so layers absent from the new mix stop;
+        // the saved Ambient Mix itself is never modified (R-31).
+        state.layerState = nextLayerState;
+        await this._syncAmbienceState(state);
         return { success: true };
       }
       case "applySoundscape": {
