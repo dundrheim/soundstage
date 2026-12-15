@@ -41,19 +41,24 @@ export class AmbienceManager {
         assetId: asset.id,
         locator: asset.locator,
         origin: "collective",
+        channel: "ambience",
         loop: true,
-        volume: options.gain || 1.0,
-        offset: options.offset || 0
+        gain: options.gain ?? 1.0
       });
-
-      await this.audioEngine.play(voice.instanceId);
 
       this._activeLayers.set(layerId, {
         voice,
         mixId: options.mixId || null,
-        targetGain: options.gain || 1.0,
+        targetGain: voice.baseGain,
         fading: false
       });
+      this.audioEngine.onEnded(voice.instanceId, () => {
+        if (this._activeLayers.get(layerId)?.voice?.instanceId === voice.instanceId) {
+          this._activeLayers.delete(layerId);
+        }
+      });
+
+      await this.audioEngine.play(voice.instanceId, { offset: options.offset || 0 });
 
       return { success: true, instanceId: voice.instanceId };
     } catch (error) {
@@ -86,19 +91,13 @@ export class AmbienceManager {
     const layerData = this._activeLayers.get(layerId);
     if (!layerData) return;
 
-    layerData.targetGain = Math.max(0, Math.min(1, gain));
-
-    if (fadeMs > 0) {
-      layerData.fading = true;
-      try {
-        await layerData.voice.sound.fade(layerData.targetGain, { duration: fadeMs });
-      } catch (error) {
-        console.warn("Soundstage | Fade failed, setting volume directly:", error);
-        this.audioEngine.setVolume(layerData.voice.instanceId, layerData.targetGain);
-      }
+    layerData.targetGain = Math.max(0, Math.min(1, Number.isFinite(Number(gain)) ? Number(gain) : 1));
+    layerData.fading = fadeMs > 0;
+    try {
+      // Adjusting a preserved layer never restarts it (R-14): only its base gain changes.
+      await this.audioEngine.setBaseGain(layerData.voice.instanceId, layerData.targetGain, { fadeMs });
+    } finally {
       layerData.fading = false;
-    } else {
-      this.audioEngine.setVolume(layerData.voice.instanceId, layerData.targetGain);
     }
   }
 

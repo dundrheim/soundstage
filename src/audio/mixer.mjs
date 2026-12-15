@@ -1,7 +1,19 @@
 /**
- * Soundstage - Player Mixer
- * Composes four local gains with collective gains for personal mix.
+ * Soundstage — Player Mixer
+ * Composes the four local gains with the collective (GM) mixer gains for this client only.
+ *
+ * Effective gain resolved per voice (RULES P formula, g_item is applied by AudioEngine as baseGain):
+ *   g = g_item × g_canal_GM × g_master_GM × g_canal_local × g_master_local
+ * Mute (GM master/channel or local) resolves to 0 without stopping or restarting the transport.
  */
+
+const CHANNELS = ["master", "sfx", "ambience", "music"];
+
+const clamp01 = (value) => {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return 1;
+  return Math.max(0, Math.min(1, number));
+};
 
 export class PlayerMixer {
   /**
@@ -9,128 +21,93 @@ export class PlayerMixer {
    */
   constructor(audioEngine) {
     this.audioEngine = audioEngine;
-    
-    /** @type {PersonalMix} */
-    this._localMix = {
-      master: 1.0,
-      sfx: 1.0,
-      ambience: 1.0,
-      music: 1.0,
-      muted: false
-    };
 
-    // Load saved preferences
+    /** @type {PersonalMix} */
+    this._localMix = { master: 1.0, sfx: 1.0, ambience: 1.0, music: 1.0, muted: false };
+    this._collectiveMix = { master: 1, sfx: 1, ambience: 1, music: 1, mute: false };
+
     this._loadPreferences();
+    this.audioEngine?.setGainResolver?.((voice) => this.resolveGain(voice));
   }
 
-  /**
-   * Load saved personal mix from ClientSettings
-   * @private
-   */
   _loadPreferences() {
-    const saved = game.settings.get("soundstage", "personalMix");
-    if (saved) {
-      this._localMix = { ...this._localMix, ...saved };
+    try {
+      const saved = game.settings.get("soundstage", "personalMix");
+      if (saved && typeof saved === "object") this._localMix = { ...this._localMix, ...saved };
+    } catch (error) {
+      console.warn("Soundstage | Could not load personalMix", error);
     }
   }
 
-  /**
-   * Save personal mix to ClientSettings
-   * @returns {Promise<void>}
-   */
   async savePreferences() {
-    await game.settings.set("soundstage", "personalMix", this._localMix);
+    try {
+      await game.settings.set("soundstage", "personalMix", this._localMix);
+    } catch (error) {
+      console.warn("Soundstage | Could not save personalMix", error);
+    }
   }
 
-  /**
-   * Get current local mix
-   * @returns {PersonalMix}
-   */
   getLocalMix() {
     return { ...this._localMix };
   }
 
-  /**
-   * Set a channel gain locally
-   * @param {string} channel
-   * @param {number} gain
-   * @returns {void}
-   */
-  setChannelGain(channel, gain) {
-    if (channel in this._localMix && channel !== "muted") {
-      this._localMix[channel] = Math.max(0, Math.min(1, gain));
-      this._applyToVoices();
-    }
+  getCollectiveMix() {
+    return { ...this._collectiveMix };
   }
 
   /**
-   * Set mute state
-   * @param {boolean} muted
-   * @returns {void}
+   * Update the collective (GM) mixer snapshot. Never writes the world setting from a player.
+   * @param {Object|null} gmMixerState
    */
-  setMuted(muted) {
-    this._localMix.muted = muted;
+  syncCollectiveMix(gmMixerState) {
+    if (!gmMixerState || typeof gmMixerState !== "object") return;
+    this._collectiveMix = { ...this._collectiveMix, ...gmMixerState };
     this._applyToVoices();
   }
 
+  setChannelGain(channel, gain) {
+    if (!CHANNELS.includes(channel)) return;
+    this._localMix[channel] = clamp01(gain);
+    this._applyToVoices();
+  }
+
+  setMuted(muted) {
+    this._localMix.muted = Boolean(muted);
+    this._applyToVoices();
+  }
+
+  /** Local gain for a channel (GM gains are applied separately by resolveGain). */
+  getEffectiveGain(channel, collectiveGain = 1) {
+    if (this._localMix.muted) return 0;
+    const localChannel = typeof channel === "string" && CHANNELS.includes(channel) ? this._localMix[channel] : 1;
+    return clamp01(collectiveGain) * clamp01(this._localMix.master) * clamp01(localChannel);
+  }
+
   /**
-   * Calculate effective gain for a channel
-   * @param {string} channel
-   * @param {number} collectiveGain
+   * Resolver installed in AudioEngine: returns the multiplier applied to a voice's baseGain.
+   * @param {Object} voice
    * @returns {number}
    */
-  getEffectiveGain(channel, collectiveGain) {
-    if (this._localMix.muted) return 0;
-    return collectiveGain * this._localMix.master * this._localMix[channel];
+  resolveGain(voice) {
+    if (!voice) return 0;
+    const channel = CHANNELS.includes(voice.channel) ? voice.channel : "sfx";
+    const collective = this._collectiveMix;
+
+    if (collective.mute) return 0;
+    if (collective[`${channel}Mute`]) return 0;
+
+    const collectiveGain = clamp01(collective.master) * clamp01(collective[channel]);
+    return this.getEffectiveGain(channel, collectiveGain);
   }
 
-  /**
-   * Apply local mix to all active voices
-   * @private
-   */
   _applyToVoices() {
-    
-    const voices = this.audioEngine.getActiveVoices();
-    for (const voice of voices) {
-      // Determine channel from voice origin or asset type
-      // For now, we apply based on the voice's origin
-      // In a full implementation, we'd track channel per voice
-      const channel = this._getChannelForVoice(voice);
-      if (channel) {
-        const collectiveGain = 1.0; // Would come from GM mixer
-        const effectiveGain = this.getEffectiveGain(channel, collectiveGain);
-        this.audioEngine.setVolume(voice.instanceId, effectiveGain);
-      }
-    }
+    this.audioEngine?.refreshGains?.();
   }
 
-  /**
-   * Determine channel for a voice
-   * @param {Object} voice
-   * @returns {string|null}
-   * @private
-   */
-  _getChannelForVoice(voice) {
-    // This is a simplified version - in reality we'd track channel per voice
-    if (voice.origin === "preview") return null; // Preview not affected by local mix
-    // For now, assume all collective voices are music
-    // A full implementation would track this per voice
-    return "music";
-  }
-
-  /**
-   * Reset to defaults
-   * @returns {Promise<void>}
-   */
   async reset() {
-    this._localMix = {
-      master: 1.0,
-      sfx: 1.0,
-      ambience: 1.0,
-      music: 1.0,
-      muted: false
-    };
+    this._localMix = { master: 1.0, sfx: 1.0, ambience: 1.0, music: 1.0, muted: false };
     await this.savePreferences();
+    this._applyToVoices();
   }
 }
 

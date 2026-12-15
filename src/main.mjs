@@ -114,6 +114,12 @@ export const Soundstage = {
     this.sessionTransport.registerListeners();
     this.consoleUI.initialize();
 
+    // Keep the local mixer informed of the collective (GM) mixer state.
+    this.playerMixer.syncCollectiveMix(this.sessionCoordinator.getSessionState()?.gmMixerState);
+    this.sessionCoordinator.subscribeToPortraits((state) => {
+      if (state?.gmMixerState) this.playerMixer.syncCollectiveMix(state.gmMixerState);
+    });
+
     console.log('Soundstage | Ready');
   },
 
@@ -122,6 +128,10 @@ export const Soundstage = {
       if (setting.startsWith('soundstage.')) {
         this._handleSettingChange(setting, value, diff);
       }
+    });
+
+    Hooks.on('getSceneControlButtons', (controls) => {
+      this.registerSceneControls(controls);
     });
 
     Hooks.once('shutdown', () => this.shutdown());
@@ -157,33 +167,37 @@ export const Soundstage = {
   },
 
   /**
-   * Register SceneControl button for Soundstage (hook handler)
-   * @param {Array} controls - Scene control buttons array
+   * Register SceneControl button for Soundstage (hook handler).
+   * Foundry v14 calls getSceneControlButtons with a Record<string, SceneControl> (foundry.mjs 148408),
+   * so the tool is added to the existing tokens control set (same pattern as the Stagecraft dev module).
+   * @param {Record<string, object>} controls - Scene control sets keyed by name
    * @returns {void}
    */
   registerSceneControls(controls) {
     if (!game.user?.isGM) return;
-    
-    const existing = controls.find(c => c.name === "soundstage");
-    if (existing) return;
-    
-    controls.push({
-      name: "soundstage",
-      title: "Soundstage",
-      icon: "fa-solid fa-soundboard",
-      layer: "soundstage",
-      tools: [
-        {
-          name: "openConsole",
-          title: "Open Console",
-          icon: "fa-solid fa-soundboard",
-          button: true,
-          onClick: () => Soundstage.openConsole()
-        }
-      ]
-    });
+
+    const tools = (controls?.tokens ?? controls?.token)?.tools;
+    if (!tools || tools.soundstageOpen) return;
+
+    tools.soundstageOpen = {
+      name: "soundstageOpen",
+      title: "SOUNDSTAGE.OpenConsole",
+      icon: "fa-solid fa-sliders",
+      button: true,
+      visible: true,
+      order: Object.keys(tools).length,
+      onChange: () => this.openConsole()
+    };
   }
 };
+
+Hooks.once("init", () => {
+  Soundstage.init().catch((error) => console.error("Soundstage | init failed", error));
+});
+
+Hooks.once("ready", () => {
+  Soundstage.ready().catch((error) => console.error("Soundstage | ready failed", error));
+});
 
 globalThis.Soundstage = Soundstage;
 

@@ -1,78 +1,104 @@
-import { ApplicationV2 } from 'foundry/applications/api/ApplicationV2.mjs';
-import { Handlebars } from 'foundry/utils/handlebars.mjs';
+/**
+ * Soundstage — Director Console (ApplicationV2 + HandlebarsApplicationMixin)
+ *
+ * Foundry v14 notes (foundry.mjs 14.371):
+ * - ApplicationV2 requires _renderHTML/_replaceHTML; the Handlebars mixin supplies them from PARTS.
+ * - Click handlers are wired through DEFAULT_OPTIONS.actions and `data-action` attributes.
+ *   `data-action="close"` is handled natively by ApplicationV2.
+ * - Inputs (range/select) are bound manually in _onRender because they emit input/change, not click.
+ */
 
-const CONSOLE_TEMPLATE = 'modules/soundstage/templates/console.hbs';
+const MODULE_ID = 'soundstage';
+const CONSOLE_TEMPLATE = `modules/${MODULE_ID}/templates/console.hbs`;
 
 const TABS = [
-  { id: 'sfx', label: 'SFX', icon: 'fa-bolt' },
-  { id: 'ambience', label: 'Ambience', icon: 'fa-cloud' },
-  { id: 'music', label: 'Music', icon: 'fa-music' }
+  { id: 'sfx', label: 'SOUNDSTAGE.TabSfx', icon: 'fa-solid fa-bolt' },
+  { id: 'ambience', label: 'SOUNDSTAGE.TabAmbience', icon: 'fa-solid fa-cloud' },
+  { id: 'music', label: 'SOUNDSTAGE.TabMusic', icon: 'fa-solid fa-music' }
 ];
 
-export class ConsoleUI extends ApplicationV2 {
+const MIXER_CHANNELS = [
+  { id: 'master', label: 'Master' },
+  { id: 'sfx', label: 'SFX' },
+  { id: 'ambience', label: 'Ambience' },
+  { id: 'music', label: 'Music' }
+];
+
+const DEFAULT_MIX = { master: 1, sfx: 1, ambience: 1, music: 1, mute: false };
+
+const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
+
+export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   static DEFAULT_OPTIONS = {
     id: 'soundstage-console',
     window: {
-      title: 'Soundstage',
-      icon: 'fa-soundboard',
+      title: 'SOUNDSTAGE.ConsoleTitle',
+      icon: 'fa-solid fa-sliders',
       minimizable: true,
-      resizable: true,
-      controls: [
-        { action: 'minimize', icon: 'fa-window-minimize' },
-        { action: 'close', icon: 'fa-times' }
-      ]
+      resizable: true
     },
-    position: {
-      width: 900,
-      height: 600,
-      left: 100,
-      top: 100
-    },
-    tag: 'section',
+    position: { width: 900, height: 600, left: 100, top: 100 },
     classes: ['soundstage', 'console'],
-    template: CONSOLE_TEMPLATE
+    actions: {
+      tabChange: function (event, target) { return this._onTabChange(event, target.dataset.tab); },
+      modeToggle: function (event) { return this._onModeToggle(event); },
+      stopAll: function (event) { return this._onStopAll(event); },
+      releaseSuspension: function (event) { return this._onReleaseSuspension(event); },
+      releaseMusicOverride: function (event) { return this._onReleaseMusicOverride(event); },
+      mixerMute: function (event, target) { return this._onMuteToggle(event, target.dataset.channel); },
+      editUnlock: function (event) { return this._onEditUnlock(event); },
+      play: function (event) { return this._onPlayMusic(event); },
+      pause: function (event) { return this._onPauseMusic(event); },
+      stop: function (event) { return this._onStopMusic(event); },
+      next: function (event) { return this._onNextMusic(event); },
+      previous: function (event) { return this._onPreviousMusic(event); },
+      shuffle: function (event) { return this._onShuffleMusic(event); },
+      repeat: function (event) { return this._onRepeatMusic(event); },
+      minimize: function () { return this.minimize(); }
+    }
+  };
+
+  static PARTS = {
+    root: { template: CONSOLE_TEMPLATE, root: true }
   };
 
   constructor(soundstage) {
     super();
     this.soundstage = soundstage;
     this._activeTab = 'sfx';
-    this._minimized = false;
     this._editUnlocked = false;
+    this._unsubscribe = null;
   }
 
   async initialize() {
-    const layout = game.settings.get('soundstage', 'userLayout');
-    if (layout) {
-      this._activeTab = layout.activeTab || 'sfx';
-      if (layout.consoleX !== null) this.options.position.left = layout.consoleX;
-      if (layout.consoleY !== null) this.options.position.top = layout.consoleY;
-      if (layout.consoleWidth) this.options.position.width = layout.consoleWidth;
-      if (layout.consoleHeight) this.options.position.height = layout.consoleHeight;
+    let layout = null;
+    try {
+      layout = game.settings.get(MODULE_ID, 'userLayout');
+    } catch (error) {
+      console.warn('Soundstage | Could not read userLayout', error);
     }
 
-    this._registerHandlebarsHelpers();
+    if (layout) {
+      if (TABS.some(t => t.id === layout.activeTab)) this._activeTab = layout.activeTab;
+      if (Number.isFinite(layout.consoleX)) this.options.position.left = layout.consoleX;
+      if (Number.isFinite(layout.consoleY)) this.options.position.top = layout.consoleY;
+      if (Number.isFinite(layout.consoleWidth)) this.options.position.width = layout.consoleWidth;
+      if (Number.isFinite(layout.consoleHeight)) this.options.position.height = layout.consoleHeight;
+    }
 
     this._unsubscribe = this.soundstage.sessionCoordinator.subscribeToPortraits(
-      (state) => this._onPortraitUpdate(state)
+      () => this._onPortraitUpdate()
     );
 
     console.log('Soundstage | ConsoleUI initialized');
   }
 
-  _registerHandlebarsHelpers() {
-    Handlebars.registerHelper('eq', (a, b) => a === b);
-    Handlebars.registerHelper('multiply', (a, b) => a * b);
-    Handlebars.registerHelper('round', (a) => Math.round(a));
-    Handlebars.registerHelper('concat', (...args) => {
-      // Last arg is the Handlebars options object
-      const parts = args.slice(0, -1);
-      return parts.join('');
-    });
+  _onPortraitUpdate() {
+    if (this.rendered) this.render();
   }
 
-  _onPortraitUpdate(state) {
-    this.render(false);
+  _localize(key) {
+    return game.i18n?.localize?.(key) ?? key;
   }
 
   get activeTab() {
@@ -80,279 +106,232 @@ export class ConsoleUI extends ApplicationV2 {
   }
 
   set activeTab(tabId) {
-    if (TABS.some(t => t.id === tabId)) {
-      this._activeTab = tabId;
-      this._saveLayout();
-      this.render(false);
-    }
+    if (!TABS.some(t => t.id === tabId) || this._activeTab === tabId) return;
+    this._activeTab = tabId;
+    this._saveLayout();
+    if (this.rendered) this.render();
   }
 
   _saveLayout() {
-    const layout = game.settings.get('soundstage', 'userLayout');
-    const rect = this.element?.getBoundingClientRect();
-    if (rect) {
-      game.settings.set('soundstage', 'userLayout', {
-        ...layout,
-        activeTab: this._activeTab,
-        consoleX: rect.left,
-        consoleY: rect.top,
-        consoleWidth: rect.width,
-        consoleHeight: rect.height
-      });
+    let layout = {};
+    try {
+      layout = game.settings.get(MODULE_ID, 'userLayout') ?? {};
+    } catch (error) {
+      return;
     }
+    const rect = this.element?.getBoundingClientRect?.();
+    const update = { ...layout, activeTab: this._activeTab };
+    if (rect) {
+      update.consoleX = rect.left;
+      update.consoleY = rect.top;
+      update.consoleWidth = rect.width;
+      update.consoleHeight = rect.height;
+    }
+    game.settings.set(MODULE_ID, 'userLayout', update).catch((error) => {
+      console.warn('Soundstage | Could not save userLayout', error);
+    });
   }
 
-  async _prepareContext() {
-    const sessionState = this.soundstage.sessionCoordinator.getSessionState();
-    const catalog = this.soundstage.worldStore.getCatalog();
+  async _prepareContext(options) {
+    const sessionState = this.soundstage.sessionCoordinator?.getSessionState?.();
+    const catalog = this.soundstage.worldStore?.getCatalog?.() ?? {};
 
-    const gmMixer = sessionState?.gmMixerState || { master: 1, sfx: 1, ambience: 1, music: 1, mute: false };
-    const mixerChannels = [
-      { id: 'master', label: 'Master' },
-      { id: 'sfx', label: 'SFX' },
-      { id: 'ambience', label: 'Ambience' },
-      { id: 'music', label: 'Music' }
-    ];
+    const gmMixer = { ...DEFAULT_MIX, ...(sessionState?.gmMixerState ?? {}) };
 
-    const monitors = [
-      { id: 'ambience', label: 'Ambience' },
-      { id: 'music', label: 'Music' }
-    ];
+    const mixerChannels = MIXER_CHANNELS.map((channel) => {
+      const raw = Number(gmMixer[channel.id]);
+      const value = Number.isFinite(raw) ? raw : 1;
+      const key = channel.id === 'master' ? 'mute' : `${channel.id}Mute`;
+      return {
+        ...channel,
+        value,
+        percent: Math.round(value * 100),
+        muted: Boolean(gmMixer[key])
+      };
+    });
+
+    const activeSoundscapeId = sessionState?.activeSoundscapeId ?? null;
 
     return {
-      tabs: TABS,
+      tabs: TABS.map((tab) => ({ ...tab, label: this._localize(tab.label), active: tab.id === this._activeTab })),
       activeTab: this._activeTab,
-      mode: sessionState?.mode || 'soundstage',
-      suspended: sessionState?.suspended || false,
-      musicOverride: sessionState?.musicOverride || false,
-      activeSoundscape: sessionState?.activeSoundscapeId
-        ? this.soundstage.library.getSoundscape(sessionState.activeSoundscapeId)
-        : null,
-      soundscapes: Object.values(catalog.soundscapes),
+      activeSfx: this._activeTab === 'sfx',
+      activeAmbience: this._activeTab === 'ambience',
+      activeMusic: this._activeTab === 'music',
+      mode: sessionState?.mode ?? 'soundstage',
+      isNative: (sessionState?.mode ?? 'soundstage') === 'native',
+      suspended: Boolean(sessionState?.suspended),
+      musicOverride: Boolean(sessionState?.musicOverride),
+      activeSoundscapeId,
+      soundscapes: Object.values(catalog.soundscapes ?? {}).map((soundscape) => ({
+        id: soundscape.id,
+        name: soundscape.name,
+        selected: soundscape.id === activeSoundscapeId
+      })),
       gmMixer,
       mixerChannels,
-      monitors,
+      monitors: [
+        { id: 'ambience', label: 'Ambience' },
+        { id: 'music', label: 'Music' }
+      ],
       editUnlocked: this._editUnlocked,
-      userIsGM: game.user?.isGM
+      userIsGM: Boolean(game.user?.isGM)
     };
   }
 
   async _onRender(context, options) {
-    super._onRender(context, options);
-    this._bindEventListeners();
+    await super._onRender(context, options);
+    this._bindInputListeners();
   }
 
-  _bindEventListeners() {
+  _bindInputListeners() {
+    if (!this.element) return;
 
-    this.element.querySelectorAll('[data-action="tab-change"]').forEach(btn => {
-      btn.addEventListener('click', (ev) => this._onTabChange(ev, btn.dataset.tab));
-    });
-
-    this.element.querySelectorAll('[data-action="mode"]').forEach(btn => {
-      btn.addEventListener('click', (ev) => this._onModeToggle(ev));
-    });
-
-    this.element.querySelectorAll('[data-action="stop-all"]').forEach(btn => {
-      btn.addEventListener('click', (ev) => this._onStopAll(ev));
+    this.element.querySelectorAll('[data-action="mixerChange"]').forEach((input) => {
+      input.addEventListener('input', (event) => {
+        this._onMixerChange(event, input.dataset.channel, Number.parseFloat(input.value));
+      });
     });
 
-    this.element.querySelectorAll('[data-action="release-suspension"]').forEach(btn => {
-      btn.addEventListener('click', (ev) => this._onReleaseSuspension(ev));
+    this.element.querySelectorAll('[data-action="soundscapeChange"]').forEach((select) => {
+      select.addEventListener('change', (event) => {
+        this._onSoundscapeChange(event, select.value);
+      });
     });
 
-    this.element.querySelectorAll('[data-action="release-music-override"]').forEach(btn => {
-      btn.addEventListener('click', (ev) => this._onReleaseMusicOverride(ev));
+    this.element.querySelectorAll('[data-action="seek"]').forEach((input) => {
+      input.addEventListener('change', (event) => {
+        this._onSeekMusic(event, Number.parseFloat(input.value));
+      });
     });
+  }
 
-    this.element.querySelectorAll('[data-action="mute-toggle"]').forEach(btn => {
-      btn.addEventListener('click', (ev) => this._onMuteToggle(ev, btn.dataset.channel));
-    });
+  _currentSession() {
+    return this.soundstage.sessionCoordinator?.getSessionState?.() ?? null;
+  }
 
-    this.element.querySelectorAll('[data-action="mixer-change"]').forEach(input => {
-      input.addEventListener('input', (ev) => this._onMixerChange(ev, input.dataset.channel, parseFloat(input.value)));
-    });
-
-    this.element.querySelectorAll('[data-action="soundscape-change"]').forEach(select => {
-      select.addEventListener('change', (ev) => this._onSoundscapeChange(ev, select.value));
-    });
-
-    this.element.querySelectorAll('[data-action="edit-unlock"]').forEach(btn => {
-      btn.addEventListener('click', (ev) => this._onEditUnlock(ev));
-    });
-
-    this.element.querySelectorAll('[data-action="play"]').forEach(btn => {
-      btn.addEventListener('click', (ev) => this._onPlayMusic(ev));
-    });
-    this.element.querySelectorAll('[data-action="pause"]').forEach(btn => {
-      btn.addEventListener('click', (ev) => this._onPauseMusic(ev));
-    });
-    this.element.querySelectorAll('[data-action="stop"]').forEach(btn => {
-      btn.addEventListener('click', (ev) => this._onStopMusic(ev));
-    });
-    this.element.querySelectorAll('[data-action="next"]').forEach(btn => {
-      btn.addEventListener('click', (ev) => this._onNextMusic(ev));
-    });
-    this.element.querySelectorAll('[data-action="previous"]').forEach(btn => {
-      btn.addEventListener('click', (ev) => this._onPreviousMusic(ev));
-    });
-    this.element.querySelectorAll('[data-action="seek"]').forEach(input => {
-      input.addEventListener('change', (ev) => this._onSeekMusic(ev, parseFloat(input.value)));
-    });
-    this.element.querySelectorAll('[data-action="shuffle"]').forEach(btn => {
-      btn.addEventListener('click', (ev) => this._onShuffleMusic(ev));
-    });
-    this.element.querySelectorAll('[data-action="repeat"]').forEach(btn => {
-      btn.addEventListener('click', (ev) => this._onRepeatMusic(ev));
-    });
-
-    this.element.querySelectorAll('[data-action="minimize"]').forEach(btn => {
-      btn.addEventListener('click', () => this.minimize());
-    });
-    this.element.querySelectorAll('[data-action="close"]').forEach(btn => {
-      btn.addEventListener('click', () => this.close());
-    });
+  async _submit(command) {
+    const coordinator = this.soundstage.sessionCoordinator;
+    if (coordinator?.submitCommand) {
+      try {
+        return await coordinator.submitCommand(command);
+      } catch (error) {
+        console.warn('Soundstage | Command failed', command, error);
+        return { success: false, error: error.message };
+      }
+    }
+    return { success: false, error: 'Coordinator unavailable' };
   }
 
   async _onTabChange(event, tabId) {
     this.activeTab = tabId;
   }
 
-  async _onModeToggle(event) {
-    const sessionState = this.soundstage.sessionCoordinator.getSessionState();
-    if (sessionState.mode === 'soundstage') {
-      await this.soundstage.nativeIntegration.enterNativeMode();
-    } else {
+  async _onModeToggle() {
+    const sessionState = this._currentSession();
+    if (sessionState?.mode === 'native') {
       await this.soundstage.nativeIntegration.enterSoundstageMode();
+    } else {
+      await this.soundstage.nativeIntegration.enterNativeMode();
     }
   }
 
-  async _onStopAll(event) {
-    await this.soundstage.soundscapeDirector.stopAll();
+  async _onStopAll() {
+    await this._submit({ type: 'stopAll' });
   }
 
-  async _onReleaseSuspension(event) {
-    await this.soundstage.soundscapeDirector.releaseSuspension();
+  async _onReleaseSuspension() {
+    await this._submit({ type: 'releaseSuspension' });
   }
 
-  async _onReleaseMusicOverride(event) {
-    await this.soundstage.soundscapeDirector.releaseMusicOverride();
+  async _onReleaseMusicOverride() {
+    await this._submit({ type: 'releaseMusicOverride' });
   }
 
   async _onMuteToggle(event, channel) {
-    const sessionState = this.soundstage.sessionCoordinator.getSessionState();
-    if (sessionState) {
-      sessionState.gmMixerState = sessionState.gmMixerState || { master: 1, sfx: 1, ambience: 1, music: 1, mute: false };
-      if (channel === 'master') {
-        sessionState.gmMixerState.mute = !sessionState.gmMixerState.mute;
-      } else {
-        sessionState.gmMixerState[channel + 'Mute'] = !sessionState.gmMixerState[channel + 'Mute'];
-      }
-      this.soundstage.sessionCoordinator.updateSessionState(sessionState);
+    const sessionState = this._currentSession();
+    if (!sessionState) return;
+    const gmMixer = { ...DEFAULT_MIX, ...(sessionState.gmMixerState ?? {}) };
+    if (channel === 'master') {
+      gmMixer.mute = !gmMixer.mute;
+    } else {
+      gmMixer[`${channel}Mute`] = !gmMixer[`${channel}Mute`];
     }
+    await this._submit({ type: 'setMixerState', gmMixerState: gmMixer });
   }
 
   async _onMixerChange(event, channel, value) {
-    const sessionState = this.soundstage.sessionCoordinator.getSessionState();
-    if (sessionState) {
-      sessionState.gmMixerState = sessionState.gmMixerState || { master: 1, sfx: 1, ambience: 1, music: 1, mute: false };
-      sessionState.gmMixerState[channel] = value;
-      this.soundstage.sessionCoordinator.updateSessionState(sessionState);
-    }
+    const sessionState = this._currentSession();
+    if (!sessionState) return;
+    const safeValue = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 1));
+    const gmMixer = { ...DEFAULT_MIX, ...(sessionState.gmMixerState ?? {}), [channel]: safeValue };
+    await this._submit({ type: 'setMixerState', gmMixerState: gmMixer });
   }
 
   async _onSoundscapeChange(event, soundscapeId) {
-    await this.soundstage.soundscapeDirector.applySoundscape(soundscapeId);
+    await this._submit({ type: 'applySoundscape', soundscapeId });
   }
 
-  async _onEditUnlock(event) {
+  async _onEditUnlock() {
     if (!game.user?.isGM) return;
     this._editUnlocked = !this._editUnlocked;
-    this.render(false);
+    if (this.rendered) this.render();
   }
 
-  async _onPlayMusic(event) {
-    await this.soundstage.musicManager.play();
+  async _onPlayMusic() {
+    await this._submit({ type: 'playMusic' });
   }
 
-  async _onPauseMusic(event) {
-    await this.soundstage.musicManager.pause();
+  async _onPauseMusic() {
+    await this._submit({ type: 'pauseMusic' });
   }
 
-  async _onStopMusic(event) {
-    await this.soundstage.musicManager.stop();
+  async _onStopMusic() {
+    await this._submit({ type: 'stopMusic' });
   }
 
-  async _onNextMusic(event) {
-    await this.soundstage.musicManager.next();
+  async _onNextMusic() {
+    await this._submit({ type: 'nextMusic' });
   }
 
-  async _onPreviousMusic(event) {
-    await this.soundstage.musicManager.previous();
+  async _onPreviousMusic() {
+    await this._submit({ type: 'previousMusic' });
   }
 
   async _onSeekMusic(event, position) {
-    await this.soundstage.musicManager.seek(position);
+    const value = Math.max(0, Number.isFinite(position) ? position : 0);
+    await this._submit({ type: 'seekMusic', position: value });
   }
 
-  async _onShuffleMusic(event) {
+  async _onShuffleMusic() {
     const musicState = this.soundstage.musicManager.getState();
     this.soundstage.musicManager.setShuffle(!musicState.shuffle);
+    if (this.rendered) this.render();
   }
 
-  async _onRepeatMusic(event) {
+  async _onRepeatMusic() {
     const musicState = this.soundstage.musicManager.getState();
     const modes = ['none', 'one', 'all'];
-    const currentIndex = modes.indexOf(musicState.repeat);
-    const nextMode = modes[(currentIndex + 1) % modes.length];
-    this.soundstage.musicManager.setRepeat(nextMode);
-  }
-
-  _onPortraitUpdate(state) {
-    this.render(false);
-  }
-
-  get activeTab() {
-    return this._activeTab;
-  }
-
-  set activeTab(tabId) {
-    if (TABS.some(t => t.id === tabId)) {
-      this._activeTab = tabId;
-      this._saveLayout();
-      this.render(false);
-    }
-  }
-
-  _saveLayout() {
-    const layout = game.settings.get('soundstage', 'userLayout');
-    const rect = this.element?.getBoundingClientRect();
-    if (rect) {
-      game.settings.set('soundstage', 'userLayout', {
-        ...layout,
-        activeTab: this._activeTab,
-        consoleX: rect.left,
-        consoleY: rect.top,
-        consoleWidth: rect.width,
-        consoleHeight: rect.height
-      });
-    }
+    const currentIndex = Math.max(0, modes.indexOf(musicState.repeat));
+    this.soundstage.musicManager.setRepeat(modes[(currentIndex + 1) % modes.length]);
+    if (this.rendered) this.render();
   }
 
   toggle() {
     if (this.rendered) {
       this.close();
     } else {
-      this.render(true);
+      this.render({ force: true });
     }
   }
 
   open() {
-    this.render(true);
+    return this.render({ force: true });
   }
 
-  close() {
-    super.close();
-    this._saveLayout();
+  async close(options = {}) {
+    if (this.rendered) this._saveLayout();
+    await super.close(options);
     if (this._unsubscribe) {
       this._unsubscribe();
       this._unsubscribe = null;

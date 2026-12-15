@@ -50,26 +50,25 @@ export class SFXManager {
         assetId: asset.id,
         locator: asset.locator,
         origin,
+        channel: "sfx",
         loop: false,
         volume: 1.0,
         isPreview: options.isPreview === true
       });
 
-      await this.audioEngine.play(voice.instanceId);
-
-      // Track for management
+      // Track for management and auto-cleanup on natural end.
       this._activeVoices.set(voice.instanceId, {
         buttonId,
         generation: voice.generation,
         origin
       });
-
-      // Auto-cleanup on end
-      voice.sound?.on?.("ended", () => {
+      this.audioEngine.onEnded(voice.instanceId, () => {
         this._activeVoices.delete(voice.instanceId);
       });
 
-      // If collective, broadcast impulse
+      await this.audioEngine.play(voice.instanceId);
+
+      // If collective, broadcast impulse (impulses are ephemeral; state is not persisted)
       if (origin === "collective" && this.soundstage?.sessionTransport) {
         this.soundstage.sessionTransport.broadcastImpulse({
           type: "sfx",
@@ -92,8 +91,8 @@ export class SFXManager {
    * @returns {Promise<void>}
    */
   async handleImpulse(impulse) {
-    if (impulse.generation !== this.audioEngine._generation) {
-      // Obsolete generation, discard
+    if (!impulse || impulse.generation !== this.audioEngine.generation) {
+      // Obsolete generation, discard (K03: Stop All / Native invalidated it)
       return;
     }
 
@@ -102,15 +101,21 @@ export class SFXManager {
         assetId: impulse.assetId,
         locator: impulse.locator,
         origin: "collective",
+        channel: "sfx",
         loop: false,
         volume: 1.0
       });
 
-      await this.audioEngine.play(voice.instanceId);
-
-      voice.sound?.on?.("ended", () => {
+      this._activeVoices.set(voice.instanceId, {
+        buttonId: impulse.buttonId ?? null,
+        generation: voice.generation,
+        origin: "collective"
+      });
+      this.audioEngine.onEnded(voice.instanceId, () => {
         this._activeVoices.delete(voice.instanceId);
       });
+
+      await this.audioEngine.play(voice.instanceId);
     } catch (error) {
       console.error("Soundstage | Failed to play collective SFX:", error);
     }

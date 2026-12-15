@@ -74,10 +74,6 @@ export class MusicManager {
    * @returns {Promise<{success: boolean, error?: string}>}
    */
   async play() {
-    if (this._musicOverride) {
-      return { success: false, error: "Music override active" };
-    }
-
     if (this._state === "playing" && this._currentVoice) {
       return { success: true };
     }
@@ -92,7 +88,7 @@ export class MusicManager {
   }
 
   /**
-   * Play next track in queue
+   * Play next track in queue (skips missing assets without looping forever)
    * @private
    */
   async _playNext() {
@@ -100,83 +96,82 @@ export class MusicManager {
       return { success: false, error: "No playlist loaded" };
     }
 
-    this._currentEntryIndex++;
-    
-    if (this._currentEntryIndex >= this._queue.length) {
-      if (this._repeat === "all") {
-        this._currentEntryIndex = 0;
-      } else {
-        this._state = "stopped";
-        this._currentVoice = null;
-        return { success: false, error: "End of playlist" };
+    let index = this._currentEntryIndex + 1;
+    for (let attempts = 0; attempts <= this._queue.length; attempts++) {
+      if (index >= this._queue.length) {
+        if (this._repeat === "all") {
+          index = 0;
+        } else {
+          this._state = "stopped";
+          this._currentVoice = null;
+          return { success: false, error: "End of playlist" };
+        }
       }
+      const item = this._queue[index];
+      if (item && this.library.getAsset(item.assetId)) return this._playIndex(index);
+      index++;
     }
 
-    const item = this._queue[this._currentEntryIndex];
-    const asset = this.library.getAsset(item.assetId);
-    
-    if (!asset) {
-      return this._playNext(); // Skip missing
-    }
+    this._state = "stopped";
+    this._currentVoice = null;
+    return { success: false, error: "No playable entries" };
+  }
+
+  /**
+   * Start the queue item at a given index as a new occurrence/voice.
+   * @private
+   */
+  async _playIndex(index) {
+    const item = this._queue[index];
+    const asset = item ? this.library.getAsset(item.assetId) : null;
+    if (!asset) return { success: false, error: "Asset not found" };
 
     try {
-      this._currentVoice = await this.audioEngine.createVoice({
+      const voice = await this.audioEngine.createVoice({
         assetId: asset.id,
         locator: asset.locator,
         origin: "collective",
+        channel: "music",
         loop: false,
         volume: 1.0
       });
+      voice.occurrenceId = item.occurrenceId;
+      this._currentVoice = voice;
+      this._currentEntryIndex = index;
 
-      // Store occurrenceId on voice for validation
-      this._currentVoice.occurrenceId = item.occurrenceId;
-
-      // Handle end of track with occurrenceId validation
-      this._currentVoice.sound?.on?.("ended", () => {
-        // Verify this is still the expected occurrence
-        const currentItem = this._queue[this._currentEntryIndex];
-        if (!currentItem || currentItem.occurrenceId !== this._currentVoice.occurrenceId) {
+      // Natural end is validated against the occurrence that is still current.
+      this.audioEngine.onEnded(voice.instanceId, () => {
+        if (this._currentVoice !== voice) {
           console.log("Soundstage | Ignoring ended event for stale occurrence");
           return;
         }
-        
         if (this._repeat === "one") {
-          this._playCurrent();
+          this._playIndex(index);
         } else {
           this._playNext();
         }
       });
 
-      await this.audioEngine.play(this._currentVoice.instanceId);
+      await this.audioEngine.play(voice.instanceId);
       this._state = "playing";
       this._position = 0;
       this._duration = asset.duration || 0;
-
       return { success: true };
     } catch (error) {
       console.error("Soundstage | Failed to play music:", error);
-      return this._playNext();
+      this._state = "stopped";
+      this._currentVoice = null;
+      return { success: false, error: error.message };
     }
   }
 
   /**
-   * Play current track again (for repeat one)
+   * Replay the current track (repeat one)
    * @private
    */
   async _playCurrent() {
-    if (!this._currentVoice) return;
-    
-    try {
-      this._currentVoice.sound.currentTime = 0;
-      // Reset occurrenceId for repeat-one to avoid stale validation
-      const currentItem = this._queue[this._currentEntryIndex];
-      if (currentItem) {
-        this._currentVoice.occurrenceId = currentItem.occurrenceId;
-      }
-      await this.audioEngine.play(this._currentVoice.instanceId);
-    } catch (error) {
-      console.error("Soundstage | Failed to replay track:", error);
-    }
+    if (this._currentEntryIndex < 0) return { success: false, error: "No current entry" };
+    return this._playIndex(this._currentEntryIndex);
   }
 
   /**
@@ -185,9 +180,10 @@ export class MusicManager {
    */
   async pause() {
     if (this._currentVoice && this._state === "playing") {
+      // Sound#currentTime is only defined while playing; read it before pausing.
+      this._position = Number(this._currentVoice.sound.currentTime) || 0;
       await this.audioEngine.pause(this._currentVoice.instanceId);
       this._state = "paused";
-      this._position = this._currentVoice.sound.currentTime || 0;
     }
   }
 
@@ -212,6 +208,7 @@ export class MusicManager {
   async next() {
     if (this._currentVoice) {
       await this.audioEngine.stop(this._currentVoice.instanceId);
+      this._currentVoice = null;
     }
     await this._playNext();
   }
@@ -223,21 +220,22 @@ export class MusicManager {
   async previous() {
     if (this._currentVoice) {
       await this.audioEngine.stop(this._currentVoice.instanceId);
+      this._currentVoice = null;
     }
     this._currentEntryIndex = Math.max(0, this._currentEntryIndex - 2);
     await this._playNext();
   }
 
   /**
-   * Seek to position
+   * Seek to position (restarts the Sound with an offset; see AudioEngine.seek).
    * @param {number} position
    * @returns {Promise<void>}
    */
   async seek(position) {
-    if (this._currentVoice) {
-      this._currentVoice.sound.currentTime = position;
-      this._position = position;
-    }
+    if (!this._currentVoice) return;
+    const target = Math.max(0, Number(position) || 0);
+    await this.audioEngine.seek(this._currentVoice.instanceId, target);
+    this._position = target;
   }
 
   /**

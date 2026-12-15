@@ -1,38 +1,43 @@
-{{!-- Soundstage Console Template --}}
+{{!-- Soundstage — Director Console template (HandlebarsApplicationMixin PART "root") --}}
 <section class="soundstage soundstage-console" data-soundstage-console>
   <header class="ss-header">
     <div class="ss-header-left">
       <h1 class="ss-title">Soundstage</h1>
       <div class="ss-mode-toggle">
-        <button class="ss-mode-btn {{#if (eq mode "soundstage")}}active{{/if}}" data-action="mode" data-mode="soundstage" title="Soundstage Mode">SFX</button>
-        <button class="ss-mode-btn {{#if (eq mode "native")}}active{{/if}}" data-action="mode" data-mode="native" title="Native Mode">Native</button>
+        <button type="button" class="ss-mode-btn {{#unless isNative}}active{{/unless}}" data-action="modeToggle" data-mode="soundstage" title="Soundstage Mode">Soundstage</button>
+        <button type="button" class="ss-mode-btn {{#if isNative}}active{{/if}}" data-action="modeToggle" data-mode="native" title="Native Mode">Native</button>
       </div>
     </div>
     <div class="ss-header-right">
-      <button class="ss-btn-icon" data-action="minimize" title="Minimize" aria-label="Minimize"><i class="fa fa-window-minimize"></i></button>
-      <button class="ss-btn-icon" data-action="close" title="Close" aria-label="Close"><i class="fa fa-times"></i></button>
+      <button type="button" class="ss-btn-icon" data-action="minimize" title="Minimize" aria-label="Minimize"><i class="fa-solid fa-window-minimize"></i></button>
+      <button type="button" class="ss-btn-icon" data-action="close" title="Close" aria-label="Close"><i class="fa-solid fa-times"></i></button>
     </div>
   </header>
 
   <div class="ss-global-bar">
     <div class="ss-soundscape-selector">
-      <select data-action="soundscape-change" aria-label="Select Soundscape">
+      <select data-action="soundscapeChange" aria-label="Select Soundscape">
         <option value="">-- Soundscape --</option>
         {{#each soundscapes}}
-        <option value="{{id}}" {{#if (eq ../activeSoundscape.id id)}}selected{{/if}}>{{name}}</option>
+        <option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>
         {{/each}}
       </select>
     </div>
     <div class="ss-status-indicators">
       {{#if suspended}}
-      <span class="ss-status-badge suspended"><i class="fa fa-pause-circle"></i> Suspended</span>
+      <span class="ss-status-badge suspended"><i class="fa-solid fa-pause-circle"></i> Suspended</span>
       {{/if}}
       {{#if musicOverride}}
-      <span class="ss-status-badge override"><i class="fa fa-music"></i> Music Override</span>
+      <span class="ss-status-badge override"><i class="fa-solid fa-music"></i> Music Override</span>
       {{/if}}
-      {{#if (eq mode "native")}}
-      <span class="ss-status-badge native"><i class="fa fa-headphones"></i> Native</span>
+      {{#if isNative}}
+      <span class="ss-status-badge native"><i class="fa-solid fa-headphones"></i> Native</span>
       {{/if}}
+      {{#if editUnlocked}}
+      <span class="ss-status-badge edit-unlocked">Edit Unlocked</span>
+      {{/if}}
+      <button type="button" class="ss-btn ss-btn-small" data-action="releaseSuspension">Release Suspension</button>
+      <button type="button" class="ss-btn ss-btn-small" data-action="releaseMusicOverride">Release Music</button>
     </div>
   </div>
 
@@ -43,8 +48,8 @@
         <input type="search" class="ss-search" placeholder="Search..." data-action="search" aria-label="Search library">
       </div>
       <div class="ss-library-tabs">
-        <button class="ss-library-tab active" data-tab="tree">Folders</button>
-        <button class="ss-library-tab" data-tab="favorites">Favorites</button>
+        <button type="button" class="ss-library-tab active" data-tab="tree">Folders</button>
+        <button type="button" class="ss-library-tab" data-tab="favorites">Favorites</button>
       </div>
       <div class="ss-library-content">
         <div class="ss-folder-tree" data-folder-tree>
@@ -55,23 +60,23 @@
     <main class="ss-workspace" data-workspace>
       <div class="ss-tab-bar" role="tablist">
         {{#each tabs}}
-        <button class="ss-tab-btn {{#if (eq ../activeTab id)}}active{{/if}}" 
-                role="tab" 
-                data-action="tab-change" 
+        <button type="button" class="ss-tab-btn {{#if active}}active{{/if}}"
+                role="tab"
+                data-action="tabChange"
                 data-tab="{{id}}"
-                aria-selected="{{eq ../activeTab id}}">
+                aria-selected="{{active}}">
           <i class="{{icon}}"></i> {{label}}
         </button>
         {{/each}}
       </div>
 
       <div class="ss-tab-panels">
-        <div class="ss-tab-panel" role="tabpanel" data-tab-panel="sfx" {{#unless (eq activeTab "sfx")}}hidden{{/unless}}>
+        <div class="ss-tab-panel" role="tabpanel" data-tab-panel="sfx" {{#unless activeSfx}}hidden{{/unless}}>
           <div class="ss-sfx-grid" data-sfx-grid>
           </div>
         </div>
 
-        <div class="ss-tab-panel" role="tabpanel" data-tab-panel="ambience" {{#unless (eq activeTab "ambience")}}hidden{{/unless}}>
+        <div class="ss-tab-panel" role="tabpanel" data-tab-panel="ambience" {{#unless activeAmbience}}hidden{{/unless}}>
           <div class="ss-ambience-mix">
             <div class="ss-mix-selector" data-mix-selector>
             </div>
@@ -80,19 +85,19 @@
           </div>
         </div>
 
-        <div class="ss-tab-panel" role="tabpanel" data-tab-panel="music" {{#unless (eq activeTab "music")}}hidden{{/unless}}>
+        <div class="ss-tab-panel" role="tabpanel" data-tab-panel="music" {{#unless activeMusic}}hidden{{/unless}}>
           <div class="ss-playlist">
             <div class="ss-playlist-selector" data-playlist-selector>
             </div>
             <div class="ss-transport" data-transport>
-              <button class="ss-transport-btn" data-action="previous" aria-label="Previous"><i class="fa fa-step-backward"></i></button>
-              <button class="ss-transport-btn" data-action="play" aria-label="Play"><i class="fa fa-play"></i></button>
-              <button class="ss-transport-btn" data-action="pause" aria-label="Pause"><i class="fa fa-pause"></i></button>
-              <button class="ss-transport-btn" data-action="stop" aria-label="Stop"><i class="fa fa-stop"></i></button>
-              <button class="ss-transport-btn" data-action="next" aria-label="Next"><i class="fa fa-step-forward"></i></button>
+              <button type="button" class="ss-transport-btn" data-action="previous" aria-label="Previous"><i class="fa-solid fa-step-backward"></i></button>
+              <button type="button" class="ss-transport-btn" data-action="play" aria-label="Play"><i class="fa-solid fa-play"></i></button>
+              <button type="button" class="ss-transport-btn" data-action="pause" aria-label="Pause"><i class="fa-solid fa-pause"></i></button>
+              <button type="button" class="ss-transport-btn" data-action="stop" aria-label="Stop"><i class="fa-solid fa-stop"></i></button>
+              <button type="button" class="ss-transport-btn" data-action="next" aria-label="Next"><i class="fa-solid fa-step-forward"></i></button>
               <input type="range" class="ss-progress" min="0" max="100" value="0" data-action="seek" aria-label="Seek"><span class="ss-time">0:00 / 0:00</span>
-              <button class="ss-transport-btn" data-action="shuffle" aria-label="Shuffle"><i class="fa fa-random"></i></button>
-              <button class="ss-transport-btn" data-action="repeat" aria-label="Repeat"><i class="fa fa-repeat"></i></button>
+              <button type="button" class="ss-transport-btn" data-action="shuffle" aria-label="Shuffle"><i class="fa-solid fa-random"></i></button>
+              <button type="button" class="ss-transport-btn" data-action="repeat" aria-label="Repeat"><i class="fa-solid fa-repeat"></i></button>
             </div>
             <div class="ss-track-list" data-track-list>
             </div>
@@ -119,20 +124,19 @@
       {{#each mixerChannels}}
       <div class="ss-mixer-channel">
         <span class="ss-mixer-label">{{label}}</span>
-        <input type="range" class="ss-mixer-fader {{id}}" min="0" max="1" step="0.01" value="{{../gmMixer[id]}}" data-action="mixer-change" data-channel="{{id}}" aria-label="{{label}} volume">
-        <span class="ss-mixer-value" data-mixer-value="{{id}}">{{multiply ../gmMixer[id] 100 | round}}%</span>
-        {{#if (eq id "master")}}
-        <button class="ss-mixer-mute {{#if ../gmMixer.mute}}active{{/if}}" data-action="mute-toggle" data-channel="{{id}}" aria-label="Mute {{label}}"><i class="fa fa-volume-mute"></i></button>
-        {{else}}
-        <button class="ss-mixer-mute {{#if ../gmMixer[concat id "Mute"]}}active{{/if}}" data-action="mute-toggle" data-channel="{{id}}" aria-label="Mute {{label}}"><i class="fa fa-volume-mute"></i></button>
-        {{/if}}
+        <input type="range" class="ss-mixer-fader {{id}}" min="0" max="1" step="0.01" value="{{value}}" data-action="mixerChange" data-channel="{{id}}" aria-label="{{label}} volume">
+        <span class="ss-mixer-value" data-mixer-value="{{id}}">{{percent}}%</span>
+        <button type="button" class="ss-mixer-mute {{#if muted}}active{{/if}}" data-action="mixerMute" data-channel="{{id}}" aria-label="Mute {{label}}"><i class="fa-solid fa-volume-mute"></i></button>
       </div>
       {{/each}}
     </div>
     <div class="ss-emergency">
-      <button class="ss-stop-all" data-action="stop-all" aria-label="Stop All" title="STOP ALL (Panic)">
-        <i class="fa fa-stop-circle"></i> STOP ALL
+      <button type="button" class="ss-stop-all" data-action="stopAll" aria-label="Stop All" title="STOP ALL (Panic)">
+        <i class="fa-solid fa-stop-circle"></i> STOP ALL
       </button>
+      {{#if userIsGM}}
+      <button type="button" class="ss-btn ss-btn-small {{#if editUnlocked}}active{{/if}}" data-action="editUnlock">Edit</button>
+      {{/if}}
       <span class="ss-mute-all">{{#if gmMixer.mute}}MUTED{{else}}MUTE{{/if}}</span>
     </div>
   </footer>

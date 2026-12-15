@@ -20,5 +20,10 @@
   "soundstage.console.tab.ambience": "Ambiente",
   "soundstage.console.tab.music": "Música",
   "soundstage.console.stopall": "PARAR TUDO",
-  "soundstage.console.edit.unlock": "Desbloquear Edição"
+  "soundstage.console.edit.unlock": "Desbloquear Edição",
+  "SOUNDSTAGE.OpenConsole": "Abrir Soundstage",
+  "SOUNDSTAGE.ConsoleTitle": "Soundstage",
+  "SOUNDSTAGE.TabSfx": "SFX",
+  "SOUNDSTAGE.TabAmbience": "Ambiente",
+  "SOUNDSTAGE.TabMusic": "Música"
 }

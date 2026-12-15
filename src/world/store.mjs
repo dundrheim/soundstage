@@ -4,8 +4,6 @@
  * Handles versioning, validation, and migration.
  */
 
-import { foundry } from "foundry";
-
 /** @typedef {import("../../types.mjs").Catalog} Catalog */
 /** @typedef {import("../../types.mjs").CatalogSchema} CatalogSchema */
 
@@ -155,6 +153,9 @@ export class WorldStore {
     if (catalog.schemaVersion !== CATALOG_SCHEMA_VERSION) return false;
     if (typeof catalog.revision !== "number") return false;
     if (!catalog.worldId) return false;
+    // References are always resolved in the current world (DATA_MODEL): never load another world's catalog.
+    const worldId = game.world?.id ?? "unknown";
+    if (catalog.worldId !== worldId) return false;
 
     // Check required collections exist
     const requiredCollections = [

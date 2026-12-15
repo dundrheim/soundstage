@@ -1,20 +1,27 @@
 /**
  * Soundstage — Module Settings Registration
  * Defines all ClientSettings for the module.
+ *
+ * Foundry v14 requires `type` to be a DataField instance, a DataModel subclass or a callable
+ * function (see ClientSettings.register in foundry.mjs 14.371). DataField instances are used here.
  */
+
+const fields = () => foundry.data.fields;
 
 export const SoundstageSettings = {
   /**
    * Register all module settings
    */
   register() {
+    const { ObjectField, ArrayField, StringField, NumberField, BooleanField } = fields();
+
     // World-scoped settings (catalog, policy)
     game.settings.register("soundstage", "catalog", {
       name: "soundstage.settings.catalog.name",
       hint: "soundstage.settings.catalog.hint",
       scope: "world",
       config: false,
-      type: Object,
+      type: new ObjectField({ initial: {}, required: false, nullable: true }),
       default: {},
       onChange: (value) => console.log("Soundstage | Catalog updated")
     });
@@ -24,7 +31,7 @@ export const SoundstageSettings = {
       hint: "soundstage.settings.permissionPolicy.hint",
       scope: "world",
       config: false,
-      type: Object,
+      type: new ObjectField({ initial: { revision: 0, rules: {} }, required: false, nullable: true }),
       default: { revision: 0, rules: {} },
       onChange: (value) => console.log("Soundstage | Permission policy updated")
     });
@@ -35,7 +42,20 @@ export const SoundstageSettings = {
       hint: "soundstage.settings.userLayout.hint",
       scope: "user",
       config: false,
-      type: Object,
+      type: new ObjectField({
+        initial: {
+          consoleWidth: 900,
+          consoleHeight: 600,
+          consoleX: null,
+          consoleY: null,
+          activeTab: "sfx",
+          panelWidths: { library: 280, inspector: 320 },
+          gridColumns: 6,
+          buttonSize: 64
+        },
+        required: false,
+        nullable: true
+      }),
       default: {
         consoleWidth: 900,
         consoleHeight: 600,
@@ -53,7 +73,7 @@ export const SoundstageSettings = {
       hint: "soundstage.settings.userFavorites.hint",
       scope: "user",
       config: false,
-      type: Array,
+      type: new ArrayField(new StringField(), { initial: [] }),
       default: []
     });
 
@@ -63,7 +83,11 @@ export const SoundstageSettings = {
       hint: "soundstage.settings.personalMix.hint",
       scope: "client",
       config: false,
-      type: Object,
+      type: new ObjectField({
+        initial: { master: 1.0, sfx: 1.0, ambience: 1.0, music: 1.0, muted: false },
+        required: false,
+        nullable: true
+      }),
       default: {
         master: 1.0,
         sfx: 1.0,
@@ -78,7 +102,11 @@ export const SoundstageSettings = {
       hint: "soundstage.settings.consoleState.hint",
       scope: "client",
       config: false,
-      type: Object,
+      type: new ObjectField({
+        initial: { minimized: false, miniPlayerVisible: false },
+        required: false,
+        nullable: true
+      }),
       default: {
         minimized: false,
         miniPlayerVisible: false
@@ -91,9 +119,8 @@ export const SoundstageSettings = {
       hint: "soundstage.settings.audioMasterGain.hint",
       scope: "world",
       config: true,
-      type: Number,
+      type: new NumberField({ initial: 1.0, min: 0, max: 1, step: 0.01 }),
       default: 1.0,
-      range: { min: 0, max: 1, step: 0.01 },
       onChange: (value) => {
         if (globalThis.Soundstage?.audioEngine) {
           globalThis.Soundstage.audioEngine.setMasterGain(value);
@@ -106,7 +133,7 @@ export const SoundstageSettings = {
       hint: "soundstage.settings.enableNativeFallback.hint",
       scope: "world",
       config: true,
-      type: Boolean,
+      type: new BooleanField({ initial: true }),
       default: true
     });
 

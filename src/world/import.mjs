@@ -14,16 +14,26 @@ export class ImportManager {
     this._pendingImports = new Map();
   }
 
+  /**
+   * Upload files to the world data source and register them in the catalog.
+   * Foundry v14 signature: FilePicker.implementation.upload(source, path, file, body={}, options={})
+   * (foundry.mjs 33752). One file per request; every item reports its own result (R-06).
+   * @param {File[]} files
+   * @param {string|null} [targetFolderId]
+   * @returns {Promise<Object[]>}
+   */
   async importFiles(files, targetFolderId = null) {
     const results = [];
     const catalog = this.worldStore.getCatalog();
+    const uploadPath = `worlds/${game.world?.id ?? "world"}/soundstage`;
     let hasChanges = false;
-    
+
     for (const file of files) {
       try {
-        const uploadResult = await FilePicker.upload("data", file);
-        
-        if (!uploadResult || !uploadResult.path) {
+        const picker = foundry.applications.apps.FilePicker.implementation;
+        const uploadResult = await picker.upload("data", uploadPath, file);
+
+        if (!uploadResult?.path) {
           results.push({ itemId: file.name, status: "failed", error: "Upload failed" });
           continue;
         }
@@ -45,9 +55,9 @@ export class ImportManager {
 
         catalog.assets[assetId] = asset;
         hasChanges = true;
-        
+
         results.push({ itemId: file.name, status: "registered", assetId });
-        
+
       } catch (error) {
         results.push({ itemId: file.name, status: "failed", error: error.message });
       }

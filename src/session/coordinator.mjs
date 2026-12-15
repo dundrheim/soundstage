@@ -97,12 +97,19 @@ export class SessionCoordinator {
    * @returns {Promise<{success: boolean, error?: string, result?: any}>}
    */
   async submitCommand(command) {
+    const enriched = {
+      ...command,
+      commandId: command.commandId ?? crypto.randomUUID(),
+      authorId: command.authorId ?? game.user?.id ?? null,
+      timestamp: command.timestamp ?? Date.now()
+    };
+
     if (!this._isCoordinator) {
       // Forward to coordinator
-      return this.transport.sendCommand(command);
+      return this.transport.sendCommand(enriched);
     }
 
-    return this._processCommand(command);
+    return this._processCommand(enriched);
   }
 
   /**
@@ -112,17 +119,18 @@ export class SessionCoordinator {
    */
   async _processCommand(command) {
     // Deduplication: check if already processed
-    const cmdKey = `${command.type}:${command.targetId}:${command.timestamp}`;
+    const cmdKey = command.commandId ?? `${command.type}:${command.targetId}:${command.timestamp}`;
     if (this._processedCommands.has(cmdKey)) {
       return { success: true, deduplicated: true };
     }
 
-    // Verify permission
+    // Verify permission against the author of the command, not the coordinator
+    const authorId = command.authorId ?? game.user?.id ?? null;
     const canExecute = this.permissionManager.can(
-      game.user.id,
+      authorId,
       command.action || command.type,
       command.targetType || "global",
-      command.targetId
+      command.targetId ?? command.layerId ?? command.soundscapeId ?? null
     );
 
     if (!canExecute) {
@@ -130,9 +138,9 @@ export class SessionCoordinator {
     }
 
     // Apply command to session state
-    const result = this._applyCommand(command);
+    const result = await this._applyCommand(command);
 
-    if (result.success) {
+    if (result?.success) {
       this._processedCommands.add(cmdKey);
       // Clean old entries
       if (this._processedCommands.size > 1000) {
@@ -144,7 +152,7 @@ export class SessionCoordinator {
       this._broadcastPortrait();
     }
 
-    return result;
+    return result ?? { success: false, error: "Command failed" };
   }
 
   /**
@@ -152,10 +160,17 @@ export class SessionCoordinator {
    * @param {Object} command
    * @private
    */
-  _applyCommand(command) {
+  async _applyCommand(command) {
     if (!this.soundscapeDirector) {
       return { success: false, error: "SoundscapeDirector not available" };
     }
+    if (!this._sessionState) {
+      return { success: false, error: "No session state" };
+    }
+
+    const state = this._sessionState;
+    const director = this.soundscapeDirector;
+    const defaultMix = { master: 1, sfx: 1, ambience: 1, music: 1, mute: false };
 
     switch (command.type) {
       case "triggerSFX": {
@@ -163,84 +178,85 @@ export class SessionCoordinator {
         return { success: true };
       }
       case "setLayerGain": {
-        const { layerId, gain, fadeMs } = command;
-        this.soundscapeDirector.ambienceManager.setLayerGain(layerId, gain, fadeMs);
-        this._sessionState.layerState = this._sessionState.layerState || {};
-        this._sessionState.layerState[layerId] = { gain, fadeMs };
+        const { layerId, gain, fadeMs = 0 } = command;
+        state.layerState ??= {};
+        state.layerState[layerId] = { gain, fadeMs };
+        await director.ambienceManager.setLayerGain(layerId, gain, fadeMs);
         return { success: true };
       }
       case "applyMix": {
         const { mixId } = command;
-        this.soundscapeDirector.ambienceManager.applyMix(mixId);
-        this._sessionState.layerState.activeMixId = mixId;
+        state.layerState ??= {};
+        state.layerState.activeMixId = mixId;
+        await director.ambienceManager.applyMix(mixId);
         return { success: true };
       }
       case "applySoundscape": {
         const { soundscapeId } = command;
-        return this.soundscapeDirector.applySoundscape(soundscapeId);
+        return director.applySoundscape(soundscapeId);
+      }
+      case "setMixerState": {
+        state.gmMixerState = { ...defaultMix, ...(state.gmMixerState ?? {}), ...(command.gmMixerState ?? {}) };
+        return { success: true };
       }
       case "setMixer": {
         const { channel, value } = command;
-        this._sessionState.gmMixerState = this._sessionState.gmMixerState || { master: 1, sfx: 1, ambience: 1, music: 1, mute: false };
-        this._sessionState.gmMixerState[channel] = value;
+        state.gmMixerState = { ...defaultMix, ...(state.gmMixerState ?? {}), [channel]: value };
         return { success: true };
       }
       case "setMute": {
         const { channel, muted } = command;
-        this._sessionState.gmMixerState = this._sessionState.gmMixerState || { master: 1, sfx: 1, ambience: 1, music: 1, mute: false };
-        if (channel === "master") {
-          this._sessionState.gmMixerState.mute = muted;
-        } else {
-          this._sessionState.gmMixerState[channel + "Mute"] = muted;
-        }
+        const gmMixer = { ...defaultMix, ...(state.gmMixerState ?? {}) };
+        if (channel === "master") gmMixer.mute = muted;
+        else gmMixer[`${channel}Mute`] = muted;
+        state.gmMixerState = gmMixer;
         return { success: true };
       }
       case "playMusic": {
-        this.soundscapeDirector.musicManager.play();
+        await director.musicManager.play();
         return { success: true };
       }
       case "pauseMusic": {
-        this.soundscapeDirector.musicManager.pause();
+        await director.musicManager.pause();
         return { success: true };
       }
       case "stopMusic": {
-        this.soundscapeDirector.musicManager.stop();
+        await director.musicManager.stop();
         return { success: true };
       }
       case "nextMusic": {
-        this.soundscapeDirector.musicManager.next();
+        await director.musicManager.next();
         return { success: true };
       }
       case "previousMusic": {
-        this.soundscapeDirector.musicManager.previous();
+        await director.musicManager.previous();
         return { success: true };
       }
       case "seekMusic": {
-        const { position } = command;
-        this.soundscapeDirector.musicManager.seek(position);
+        await director.musicManager.seek(command.position);
         return { success: true };
       }
       case "setMusicOverride": {
-        const { playlistId, entryId } = command;
-        this.soundscapeDirector.setManualMusic(playlistId, entryId);
+        await director.setManualMusic(command.playlistId, command.entryId);
         return { success: true };
       }
       case "releaseMusicOverride": {
-        this.soundscapeDirector.releaseMusicOverride();
+        await director.releaseMusicOverride();
         return { success: true };
       }
       case "stopAll": {
-        this.soundscapeDirector.stopAll();
+        await director.stopAll();
         return { success: true };
       }
       case "releaseSuspension": {
-        this.soundscapeDirector.releaseSuspension();
+        await director.releaseSuspension();
         return { success: true };
       }
       case "loadPlaylist": {
         const { playlistId } = command;
-        this.soundscapeDirector.musicManager.loadPlaylist(playlistId);
-        this._sessionState.transportState.playlistId = playlistId;
+        state.transportState ??= {};
+        state.transportState.playlistId = playlistId;
+        await director.musicManager.loadPlaylist(playlistId);
         return { success: true };
       }
       default:
@@ -256,13 +272,19 @@ export class SessionCoordinator {
   async _handleCommand(data) {
     if (!this._isCoordinator) return;
 
-    // Verify sender
-    if (!this.permissionManager.verifySender(data.userId, data)) {
-      this._sendResponse(data.commandId, { error: "Invalid sender" });
+    // Membership filter only: socket authorship is not proven in Foundry 14.371 (ADR 02 / F3).
+    if (!this.permissionManager.verifySender(data?.userId, data)) {
+      this._sendResponse(data?.commandId, { error: "Invalid sender" });
       return;
     }
 
-    const result = await this._processCommand(data.payload);
+    const command = {
+      ...(data.payload ?? {}),
+      commandId: data.commandId,
+      authorId: data.userId,
+      timestamp: data.timestamp ?? Date.now()
+    };
+    const result = await this._processCommand(command);
     this._sendResponse(data.commandId, result);
   }
 
