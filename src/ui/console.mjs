@@ -106,6 +106,8 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     this._mixerDragValue = null;
     this._renderedSessionSignature = null;
     this._renderDeferred = false;
+    this._renderLoop = null;
+    this._pendingRenderOptions = null;
   }
 
   render(options = {}) {
@@ -114,7 +116,30 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       return Promise.resolve(this);
     }
     this._renderDeferred = false;
-    return super.render(options);
+    this._pendingRenderOptions = options;
+    if (this._renderLoop) return this._renderLoop;
+
+    // Serialize renders and re-render once if the structural session signature changed while a
+    // render was in flight (e.g. an SFX change triggers a render just before a Stop All portrait).
+    this._renderLoop = (async () => {
+      let guard = 0;
+      while (this._pendingRenderOptions && guard++ < 5) {
+        const opts = this._pendingRenderOptions;
+        this._pendingRenderOptions = null;
+        await super.render(opts);
+        if (this._mixerDragChannel !== null && !opts?.force) {
+          this._renderDeferred = true;
+          break;
+        }
+        if (this._renderDeferred) break;
+        if (this.rendered && this._renderedSessionSignature && this._sessionUiSignature() !== this._renderedSessionSignature) {
+          this._pendingRenderOptions = { ...opts };
+        }
+      }
+      this._renderLoop = null;
+      return this;
+    })();
+    return this._renderLoop;
   }
 
   async initialize() {
