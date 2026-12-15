@@ -1,0 +1,79 @@
+{
+  "SOUNDSTAGE": {
+    "ConsoleTitle": "Soundstage",
+    "OpenConsole": "Open Soundstage",
+    "TabSfx": "SFX",
+    "TabAmbience": "Ambience",
+    "TabMusic": "Music",
+    "SoundscapeDirector": "Soundscape Director",
+    "SoundscapeNone": "-- Select Soundscape --",
+    "ReleaseSuspension": "Release Suspension",
+    "ReleaseMusicOverride": "Release Music",
+    "Edit": "Edit",
+    "Mute": "Mute",
+    "StopAll": "STOP ALL",
+    "Import": "Import audio",
+    "Library": "Library",
+    "Search": "Search...",
+    "LibraryEmpty": "No audio yet. Use Import audio to add files.",
+    "AddToSoundboard": "Add to Soundboard",
+    "NoSfxButtons": "No buttons yet. Import an audio file and click + SFX to add it.",
+    "AmbienceEmpty": "Ambience mixes are not editable in this stage.",
+    "MusicEmpty": "Music playlists are not editable in this stage.",
+    "Playing": "Playing",
+    "Stop": "Stop",
+    "ImportDone": "Import finished",
+    "ImportFailed": "Import failed",
+    "AddDone": "Added to Soundboard",
+    "AddFailed": "Could not add to Soundboard",
+    "SfxFailed": "Failed to trigger SFX"
+  },
+  "soundstage": {
+    "settings": {
+      "catalog": {
+        "name": "Audio Catalog",
+        "hint": "Per-world audio assets, folders and settings."
+      },
+      "permissionPolicy": {
+        "name": "Permission Policy",
+        "hint": "Per-user permission rules per action."
+      },
+      "userLayout": {
+        "name": "User Layout",
+        "hint": "Console visual preferences."
+      },
+      "userFavorites": {
+        "name": "User Favorites",
+        "hint": "Favorite asset IDs."
+      },
+      "personalMix": {
+        "name": "Personal Mix",
+        "hint": "Local gains for Master, SFX, Ambience, Music and mute."
+      },
+      "consoleState": {
+        "name": "Console State",
+        "hint": "Minimized and mini-player state."
+      },
+      "audioMasterGain": {
+        "name": "Global Master Gain",
+        "hint": "Global gain applied to all voices."
+      },
+      "enableNativeFallback": {
+        "name": "Allow Native Fallback",
+        "hint": "Allows switching to Native mode."
+      }
+    },
+    "console": {
+      "title": "Soundstage",
+      "tab": {
+        "sfx": "SFX",
+        "ambience": "Ambience",
+        "music": "Music"
+      },
+      "stopall": "STOP ALL",
+      "edit": {
+        "unlock": "Unlock Editing"
+      }
+    }
+  }
+}

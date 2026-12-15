@@ -324,11 +324,20 @@ export class SessionCoordinator {
 
     // Deep merge session state (not shallow replace)
     this._sessionState = this._deepMerge(this._sessionState, data.payload);
-    
+
     // Notify subscribers
+    this._notifySubscribers(data.payload);
+  }
+
+  /**
+   * Notify local portrait subscribers (console, local mixer).
+   * @param {Object} payload
+   * @private
+   */
+  _notifySubscribers(payload) {
     for (const callback of this._portraitSubscribers) {
       try {
-        callback(data.payload);
+        callback(payload);
       } catch (error) {
         console.error("Soundstage | Portrait subscriber error:", error);
       }
@@ -376,8 +385,10 @@ export class SessionCoordinator {
    */
   _broadcastPortrait() {
     if (!this._isCoordinator || !this._sessionState) return;
-    
+
     this.transport.broadcastPortrait(this._sessionState);
+    // The coordinator applies its own portrait locally: socket messages are not echoed to the sender.
+    this._notifySubscribers(this._sessionState);
   }
 
   /**

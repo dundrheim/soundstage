@@ -115,6 +115,7 @@ export function installFakeFoundry(overrides = {}) {
   };
 
   const uploaded = [];
+  const createdDirs = [];
   class FakeApplicationV2 {
     constructor(options = {}) {
       const defaults = this.constructor.DEFAULT_OPTIONS ?? {};
@@ -139,6 +140,10 @@ export function installFakeFoundry(overrides = {}) {
       apps: {
         FilePicker: {
           implementation: {
+            async createDirectory(source, path) {
+              createdDirs.push({ source, path });
+              return { path };
+            },
             async upload(source, path, file) {
               uploaded.push({ source, path, name: file.name });
               return { path: `${path}/${file.name}` };
@@ -167,5 +172,5 @@ export function installFakeFoundry(overrides = {}) {
     notifications: { warn() {}, error() {}, info() {} }
   };
 
-  return { settingsStore, createdSounds, uploaded };
+  return { settingsStore, createdSounds, uploaded, createdDirs };
 }

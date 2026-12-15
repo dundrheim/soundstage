@@ -28,9 +28,11 @@ export class ImportManager {
     const uploadPath = `worlds/${game.world?.id ?? "world"}/soundstage`;
     let hasChanges = false;
 
+    const picker = foundry.applications.apps.FilePicker.implementation;
+    await this._ensureDirectory(picker, uploadPath);
+
     for (const file of files) {
       try {
-        const picker = foundry.applications.apps.FilePicker.implementation;
         const uploadResult = await picker.upload("data", uploadPath, file);
 
         if (!uploadResult?.path) {
@@ -247,6 +249,23 @@ export class ImportManager {
     this.library.rebuildIndexes();
 
     return { success: true, boardId, buttonId, existing: false };
+  }
+
+  /**
+   * Ensure the world upload directory exists. FilePicker.upload does not create directories
+   * (Foundry 14.371); createDirectory throws when the directory already exists, which is harmless.
+   * @param {object} picker FilePicker implementation
+   * @param {string} path
+   */
+  async _ensureDirectory(picker, path) {
+    this._ensuredDirs ??= new Set();
+    if (this._ensuredDirs.has(path)) return;
+    try {
+      await picker.createDirectory("data", path);
+    } catch (error) {
+      // Existing directory or insufficient permission; the upload result reports real failures.
+    }
+    this._ensuredDirs.add(path);
   }
 
   async _saveCatalog() {

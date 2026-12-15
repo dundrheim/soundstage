@@ -105,7 +105,31 @@ export const Soundstage = {
     console.log('Soundstage | Module initialized');
   },
 
+  /**
+   * Fill missing module translations for the active language.
+   * Foundry loads only the language files declared in the manifest matching game.i18n.lang
+   * (Localization#filterLanguagePaths, foundry.mjs 207901). If the server still holds an older
+   * manifest in memory (package cache), the language file is not loaded; this fetches the bundled
+   * dictionary for the active language and merges only missing keys (never overrides loaded ones).
+   */
+  async _ensureTranslations() {
+    try {
+      const lang = game.i18n?.lang;
+      if (!lang || !game.i18n?.translations) return;
+      const response = await fetch(`modules/soundstage/lang/${lang}.json`);
+      if (!response.ok) return;
+      const data = await response.json();
+      if (data && typeof data === "object") {
+        foundry.utils.mergeObject(game.i18n.translations, data, { inplace: true, overwrite: false });
+        ui.controls?.render?.();
+      }
+    } catch (error) {
+      console.warn("Soundstage | Could not ensure translations", error);
+    }
+  },
+
   async ready() {
+    await this._ensureTranslations();
 
     await this.worldStore.loadCatalog();
     await this.sessionCoordinator.initialize();
@@ -133,9 +157,12 @@ export const Soundstage = {
   },
 
   _registerHooks() {
-    Hooks.on('updateSetting', (setting, value, diff) => {
-      if (setting.startsWith('soundstage.')) {
-        this._handleSettingChange(setting, value, diff);
+    // Foundry v14 calls updateSetting with (Setting document, changes, options, userId).
+    Hooks.on('updateSetting', (setting, changes) => {
+      const key = typeof setting === 'string' ? setting : setting?.key;
+      if (typeof key === 'string' && key.startsWith('soundstage.')) {
+        const value = changes?.value ?? setting?.value;
+        this._handleSettingChange(key, value, changes);
       }
     });
 

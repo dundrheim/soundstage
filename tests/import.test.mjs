@@ -16,7 +16,7 @@ async function setup() {
 }
 
 test("importFiles uploads via FilePicker.implementation.upload and persists the catalog", async () => {
-  const { importer, store, uploaded, settingsStore } = await setup();
+  const { importer, store, uploaded, createdDirs, settingsStore } = await setup();
 
   const files = [
     { name: "rain.ogg", size: 10, type: "audio/ogg" },
@@ -29,6 +29,7 @@ test("importFiles uploads via FilePicker.implementation.upload and persists the 
   assert.equal(uploaded.length, 2);
   assert.equal(uploaded[0].source, "data");
   assert.equal(uploaded[0].path, "worlds/test-world/soundstage");
+  assert.deepEqual(createdDirs[0], { source: "data", path: "worlds/test-world/soundstage" });
 
   const catalog = store.getCatalog();
   assert.equal(Object.keys(catalog.assets).length, 2);

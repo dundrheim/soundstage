@@ -62,6 +62,12 @@ test("console.hbs renders the three tabs, library and soundboard controls", { sk
   assert.ok(html.includes("data-ss-import"));
   assert.ok(html.includes("Rain"));
   assert.equal(html.includes("{{"), false);
+  // Root part: the template root is discarded by Foundry; the layout wrapper must be its single child.
+  assert.ok(html.startsWith("<section class=\"ss-part-root\">"));
+  assert.equal((html.match(/class="soundstage soundstage-console"/g) || []).length, 1);
+  // No duplicate native window controls (close / minimize) in the console header.
+  assert.equal(html.includes("data-action=\"minimize\""), false);
+  assert.equal(html.includes("data-ss-console-close"), false);
 });
 
 test("console.hbs renders empty hints without assets or buttons", { skip: !hasHandlebars }, () => {

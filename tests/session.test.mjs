@@ -142,6 +142,18 @@ test("_handleCommand rejects unknown users and processes known senders", async (
   assert.ok(transport.handlers.command);
 });
 
+test("coordinator notifies local portrait subscribers after applying a command", async () => {
+  const { coordinator } = setup();
+  await coordinator.initialize();
+  const seen = [];
+  coordinator.subscribeToPortraits((state) => seen.push(state));
+
+  await coordinator.submitCommand({ type: "setMixerState", gmMixerState: { music: 0.25 } });
+
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].gmMixerState.music, 0.25);
+});
+
 test("_handlePortrait deep-merges session state from the coordinator", async () => {
   const { coordinator } = setup();
   await coordinator.initialize();
