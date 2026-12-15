@@ -67,3 +67,22 @@ Sem release. Implementação base pronta para provas E0.
 - Strings para todas as settings e console
 
 Sem release. Implementação funcional para provas E0–E2.
+
+## 15/12/2026 · Retomada oficial e correções para E0 (branch: soundstage-premium)
+
+- Preservada a implementação herdada no checkpoint `ab9e3f6` como **preliminar não validada**.
+- `module.json`: manifesto no formato v14 (`id`, `authors`, `compatibility`); removidas chaves legadas/inexistentes (`init`, `ready`, `hooks`, `dependencies`, `scripts`, `packManifest`).
+- `src/settings.mjs`: tipos de ClientSettings em `foundry.data.fields.*`.
+- `src/main.mjs`: hooks `init`/`ready`/`getSceneControlButtons` registrados em código; tool `soundstageOpen` adicionado a `controls.tokens.tools` (Record, não array).
+- `src/ui/console.mjs` + `templates/console.hbs`: `HandlebarsApplicationMixin(ApplicationV2)`, `PARTS.root`, `actions`, inputs manuais; removidos imports inválidos, helpers/expressões Handlebars inválidos e métodos duplicados.
+- `src/audio/engine.mjs`: `game.audio.create({singleton:false})`, `load`→`play({volume,offset,fade})`, seek por stop+offset, evento `end`, ganho composto por resolver.
+- `src/audio/mixer.mjs`: composição real GM×local por canal, mute sem parar transporte, prévia fora do mix.
+- `src/audio/sfx.mjs`, `ambience.mjs`, `music.mjs`: canais, evento `end`, geração, override manual não bloqueando play, posição lida antes da pausa, seek via engine.
+- `src/session/policy.mjs`: política no setting `permissionPolicy`; GM autorizado por padrão (proposta P/Q-07); `verifySender` apenas filtro de participante (autoria não comprovada).
+- `src/session/coordinator.mjs`: `commandId`/`authorId`, permissão sobre o autor, `setMixerState`, guards de estado, awaits.
+- `src/world/import.mjs`: `FilePicker.implementation.upload("data", path, file)`; `src/world/store.mjs`: validação de `worldId`, remoção de import inválido.
+- `tests/`: 43 testes Node (`node --test tests/*.test.mjs`), todos passando; roteiro `tests/runtime.md`.
+- `docs/evidence/E0.md`: evidências F0–F5; runtime autenticado bloqueado por credenciais. Nenhum AC validado em runtime.
+- Retorno `SS-HO-20261215-003`; `SS-HO-20261214-002` movido para `docs/history/SS-HO-20261214-002/`.
+
+Sem release.

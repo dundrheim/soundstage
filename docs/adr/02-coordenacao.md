@@ -11,3 +11,5 @@ Propor um coordenador por mundo e sessão, inicialmente o GM elegível indicado 
 Permitir que cada cliente execute hooks simplifica a rede, mas multiplica efeitos. Delegar tudo a outro módulo quebra independência. Se nenhuma via nativa provar origem, exclusividade e latência aceitáveis, registrar bloqueio de R-26/R-27 e devolver a decisão ao Studio. Restringir o ensaio a ações locais não satisfaz a V1.
 
 Em perda de coordenação, a prioridade é impedir novas ações indevidas. A regra de continuidade do som já em curso depende de Q-11. A decisão não garante proteção contra GM malicioso com poderes administrativos nem controla o áudio que alguém toca privadamente no próprio navegador.
+
+**Nota E0 (15/12/2026, estático):** `verifySender` foi reduzido a filtro de participante conhecido; a autoria pelo socket continua **não comprovada** e F3 não foi executado (bloqueio de login no mundo de desenvolvimento). Ver [docs/evidence/E0.md](../evidence/E0.md).

@@ -1,7 +1,7 @@
 # Soundstage · retorno SS-HO-20261214-002
 
 **Arquitetura e planejamento → Game Design Studio · 14/12/2026 · America/Sao_Paulo**
-Em resposta à [ida SS-HO-20261214-001](docs/history/SS-HO-20261214-001/DESIGN_HANDOFF.md). Base [SS-FUNC-001, revisão 0.5](RULESPEC.md) recebida sem dependências de design externas. Revisão inalterada em Review. Pam confirmou as decisões D0–D5 no alcance registrado. Não há aprovação integral demonstrada. Retorno preparado para revisão, sem envio externo.
+Em resposta à [ida SS-HO-20261214-001](../SS-HO-20261214-001/DESIGN_HANDOFF.md). Base [SS-FUNC-001, revisão 0.5](../../../RULESPEC.md) recebida sem dependências de design externas. Revisão inalterada em Review. Pam confirmou as decisões D0–D5 no alcance registrado. Não há aprovação integral demonstrada. Retorno preparado para revisão, sem envio externo.
 
 ## Resultado para decisão
 
@@ -11,18 +11,18 @@ A proposta cobre os 32 requisitos e planeja a validação dos 20 critérios na p
 
 |Recorte|Estado e evidência|
 |---|---|
-|Documentos de origem|Cópias conferidas byte a byte com os dois Markdown recebidos. [Índice](RULES_INDEX.md) e [contexto](PROJECT_CONTEXT.md) distinguem recebimento de aplicação ao software.|
-|APIs|Consulta à documentação pública v14 e inspeção seletiva da referência local 14.371. [Análise com fontes](TECHNICAL_FEASIBILITY.md) separa fatos, hipóteses e provas. Build alvo pendente.|
-|Planejamento|[Matriz](REQUIREMENTS_TRACEABILITY.md) relaciona R, componente, tarefa, AC e suíte. Conferência estática dos vínculos de §8, caminhos relativos e tabelas. [Revisão independente](implementation_readiness_report.md) identificou bloqueios de autoridade e sequência de gravação. O plano foi ajustado sem nova rodada independente.|
+|Documentos de origem|Cópias conferidas byte a byte com os dois Markdown recebidos. [Índice](../../../RULES_INDEX.md) e [contexto](../../../PROJECT_CONTEXT.md) distinguem recebimento de aplicação ao software.|
+|APIs|Consulta à documentação pública v14 e inspeção seletiva da referência local 14.371. [Análise com fontes](../../../TECHNICAL_FEASIBILITY.md) separa fatos, hipóteses e provas. Build alvo pendente.|
+|Planejamento|[Matriz](../../../REQUIREMENTS_TRACEABILITY.md) relaciona R, componente, tarefa, AC e suíte. Conferência estática dos vínculos de §8, caminhos relativos e tabelas. [Revisão independente](../../../implementation_readiness_report.md) identificou bloqueios de autoridade e sequência de gravação. O plano foi ajustado sem nova rodada independente.|
 |Implementado|Nenhuma funcionalidade. Nenhum manifesto, pacote instalável, código do módulo ou ensaio executável entregue.|
-|AC-01 a AC-20|Todos Pending, não executados. Sem build ensaiada, métricas, simulação funcional, validação multicliente ou reprodução observada. [Roteiros](TEST_PLAN.md) especificam evidência futura.|
+|AC-01 a AC-20|Todos Pending, não executados. Sem build ensaiada, métricas, simulação funcional, validação multicliente ou reprodução observada. [Roteiros](../../../TEST_PLAN.md) especificam evidência futura.|
 
 ## Arquitetura e hipóteses
 
-- [Motor local e vozes independentes](docs/adr/01-audio.md) permitem propor continuidade ao fechar a janela, sobreposição de efeitos e prévia isolada. Medir descarte, degradação e interação com volumes nativos.
-- [Coordenador único](docs/adr/02-coordenacao.md) decide intenções e distribui estado contínuo separado de impulsos. A documentação do socket não estabelece a garantia de autoria exigida. Comparar via documental protegida, incluindo latência e conflitos. Sem prova satisfatória, R-26/R-27 continuam bloqueados para adoção.
-- [Catálogo por mundo](docs/adr/03-persistencia.md) separa recurso, uso, ocorrência, ajuste ativo e preferência local. A hipótese de agregado único simplifica validação de referências, com risco de custo de gravação e visibilidade. [Modelo de dados](DATA_MODEL.md).
-- [Contexto confirmado](docs/adr/04-contexto.md) permite distinguir suspensão geral, override musical e mute. A [Director Console](UI_ARCHITECTURE.md) compartilha projeções e comandos com Studio e mini-player. Distribuição interna e preferências seguem como propostas.
+- [Motor local e vozes independentes](../../adr/01-audio.md) permitem propor continuidade ao fechar a janela, sobreposição de efeitos e prévia isolada. Medir descarte, degradação e interação com volumes nativos.
+- [Coordenador único](../../adr/02-coordenacao.md) decide intenções e distribui estado contínuo separado de impulsos. A documentação do socket não estabelece a garantia de autoria exigida. Comparar via documental protegida, incluindo latência e conflitos. Sem prova satisfatória, R-26/R-27 continuam bloqueados para adoção.
+- [Catálogo por mundo](../../adr/03-persistencia.md) separa recurso, uso, ocorrência, ajuste ativo e preferência local. A hipótese de agregado único simplifica validação de referências, com risco de custo de gravação e visibilidade. [Modelo de dados](../../../DATA_MODEL.md).
+- [Contexto confirmado](../../adr/04-contexto.md) permite distinguir suspensão geral, override musical e mute. A [Director Console](../../../UI_ARCHITECTURE.md) compartilha projeções e comandos com Studio e mini-player. Distribuição interna e preferências seguem como propostas.
 
 ## Conflitos e exemplos mínimos
 
@@ -55,7 +55,7 @@ Todas permanecem abertas. Engenharia mede capacidades e oferece alternativas. Pa
 
 ## Sequência e registros
 
-[Plano](IMPLEMENTATION_PLAN.md) e [roadmap](ROADMAP.md) organizam E0, provas de viabilidade, E1, fundação, E2, áudio e mixers, E3, direção e automação, E4, console, e E5, integração e regressão. São marcos internos. O [registro de riscos](RISK_REGISTER.md) associa mitigação a evidência. Ver [arquitetura completa](ARCHITECTURE.md), [princípios](DESIGN_PRINCIPLES.md) e [histórico](CHANGELOG.md).
+[Plano](../../../IMPLEMENTATION_PLAN.md) e [roadmap](../../../ROADMAP.md) organizam E0, provas de viabilidade, E1, fundação, E2, áudio e mixers, E3, direção e automação, E4, console, e E5, integração e regressão. São marcos internos. O [registro de riscos](../../../RISK_REGISTER.md) associa mitigação a evidência. Ver [arquitetura completa](../../../ARCHITECTURE.md), [princípios](../../../DESIGN_PRINCIPLES.md) e [histórico](../../../CHANGELOG.md).
 
 Git local na branch main, sem base anterior no diretório criado. [GitHub privado dundrheim/soundstage](https://github.com/dundrheim/soundstage) configurado como origin, conferido vazio. Não houve push.
 

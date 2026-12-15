@@ -1,0 +1,50 @@
+# Roteiro de runtime — E0 (F1–F5)
+
+**Estado:** pendente de execução. Requer login GM em mundo de desenvolvimento autorizado (hoje `echoes-test`, Foundry 14.371).
+**Pré-requisitos:** módulo `soundstage` habilitado no mundo (symlink já presente em `Data/modules/soundstage`), perfil de navegador limpo, GM + jogador A + jogador B + segundo GM para alternância.
+**Regra:** registrar build, mundo, sistema, módulos ativos, browser, passos, esperado, observado por cliente e console (erros/deprecations). Não usar mundos de campanha.
+
+## Preparação (T0)
+
+1. Confirmar `game.ready === true` no console do browser e registrar `game.release`.
+2. Ativar somente `soundstage` (desativar outros módulos para isolar).
+3. Abrir `game.modules.get("soundstage")` e verificar: módulo ativo, settings `catalog`, `permissionPolicy`, `userLayout`, `userFavorites`, `personalMix`, `consoleState`, `audioMasterGain`, `enableNativeFallback`.
+4. Observar mensagens de console do módulo: `Settings registered`, `Module initialized`, `Ready`, `ConsoleUI initialized`.
+
+## F1 — Janela e acesso
+
+1. Selecionar ferramenta de tokens; confirmar tool "Abrir Soundstage" (`soundstageOpen`) visível para GM e ausente para jogador.
+2. Clicar: espera-se janela `soundstage-console` com abas SFX/Ambience/Music, seletor, mixer, STOP ALL.
+3. Minimizar/restaurar; fechar/reabrir. Registrar se áudio em andamento continua (com voz ativa).
+4. Verificar `render()` sem erros de template/helpers no console.
+
+## F2 — Áudio
+
+1. Com um asset local (ex.: `sounds/rain.ogg`), disparar SFX duas vezes seguidas e outro distinto: 3 vozes simultâneas, sem cancelamento.
+2. Aplicar mix com dois loops e alterar ganho de uma camada sem reiniciar a outra.
+3. Música: play/pause/retomar; pausar em ~83 s e comparar `sound.currentTime` antes/depois; testar seek (stop + offset) e fonte sem seek.
+4. Verificar `game.audio.locked` antes/depois de gesto; testar autoplay bloqueado.
+5. Registrar medidores: memória antes/depois, vozes vivas (`Soundstage.audioEngine.getActiveVoices()`), descarte após fim.
+
+## F3 — Coordenação e permissões
+
+1. GM envia comando coletivo; jogador A autorizado e B sem permissão tentam o mesmo pelo console do módulo (fora da UI: `game.modules.get("soundstage").api` se disponível, ou chamando `Soundstage.sessionCoordinator.submitCommand`).
+2. Medir latência entre intenção e início observado em 3 clientes; repetir com duas abas do mesmo GM e troca de GM.
+3. Validar transporte: eco, perda, duplicação, revogação no meio do caminho.
+4. **Esperado hoje:** `verifySender` aceita somente participantes conhecidos; autoria real **não comprovada** (F3 aberto). Registrar como `UNVERIFIED` até prova.
+
+## F4 — Persistência e importação
+
+1. Importar arquivo via `ImportManager` (`Soundstage.importManager.importFiles([file])`) e conferir `game.settings.get("soundstage","catalog")` no mundo, recarga e reabertura em segundo mundo.
+2. Registrar tamanho serializado do catálogo, latência de `game.settings.set`, visibilidade para jogador.
+3. Importar playlist nativa; comparar antes/depois documentos nativos e inventário físico.
+4. Testar URL direta autorizada (HEAD + reprodução) e falha por item.
+
+## F5 — Contexto e eventos
+
+1. Registrar sequência de hooks por cliente em troca de cena, início/fim/exclusão de combate e visualização de cena sem ativação.
+2. Confirmar se `combatStart` ocorre só no iniciador (já esperado) e se eventos confirmados chegam aos demais.
+
+## Registro de resultado
+
+Preencher em `docs/evidence/E0.md` (status `Pending` · `Partial` · `Failed` · `Verified`, com causa). Não carimbar tolerâncias Q-11 sem decisão de produto.

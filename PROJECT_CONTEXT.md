@@ -1,18 +1,18 @@
-# Contexto do projeto · 14/12/2026
+# Contexto do projeto · 15/12/2026
 
-**Soundstage** é um utilitário de direção sonora para Foundry VTT v14, sem sistema obrigatório. Pam responde pelas decisões de produto conforme o registro D0–D5. O nome de trabalho soundstage ainda exige conferência como ID de manifesto.
+**Soundstage** é um utilitário de direção sonora para Foundry VTT v14, sem sistema obrigatório. Pam responde pelas decisões de produto conforme o registro D0–D5. O nome de trabalho soundstage ainda exige conferência como ID de manifesto (R-01), embora não haja conflito em `Data/modules`.
 
 |Dimensão|Estado desta entrega|
 |---|---|
 |Origem|Novo Git local em main, sem histórico prévio no diretório criado. Remoto privado dundrheim/soundstage configurado em origin. Commits locais sem push.|
 |Último recebido|[SS-HO-20261214-001](docs/history/SS-HO-20261214-001/DESIGN_HANDOFF.md) e [SS-FUNC-001 rev. 0.5](RULESPEC.md), preservados no commit 0dbc75c.|
-|Aplicação documental|Entrada conferida e usada como base do plano. Retorno SS-HO-20261214-002 preparado para revisão, sem transmissão externa.|
-|Último aplicado ao software|Nenhum. Design consolidado em Review, requisitos R confirmados no alcance registrado, propostas P sem aprovação e 12 questões Q abertas.|
-|Evidência técnica|Consulta pública v14 e inspeção estática seletiva da referência 14.371. Build alvo, ambiente e API efetiva pendentes. Nenhum aprendizado gravado fora do projeto.|
-|Execução|Deep. Antes de E0. Implementação e validação técnica Pending. AC-01 a AC-20 não executados. Sem release.|
+|Aplicação documental|Retornos 002 ([histórico](docs/history/SS-HO-20261214-002/DESIGN_HANDOFF.md)) e 003 ([atual](DESIGN_HANDOFF.md)) preparados sem transmissão externa. Nenhuma regra alterada.|
+|Último aplicado ao software|Checkpoint `ab9e3f6` da implementação herdada (preliminar não validada) + correções técnicas de E0. Ainda não há aceite de requisito.|
+|Evidência técnica|Foundry **14.371 Stable** em `localhost:30000`, sistema Echoes 3.1.2, mundo `echoes-test`; inspeção estática do core, 43 testes Node (`tests/*.test.mjs`) e symlink de dev em `Data/modules/soundstage`. Login GM bloqueado por credenciais: F1–F5 sem observação de runtime. Ver [docs/evidence/E0.md](docs/evidence/E0.md).|
+|Execução|E0 parcial (estático/testes). Implementação preliminar; validação técnica Pending. AC-01 a AC-20 não executados. Sem release.|
 
 ## Onde retomar
 
-Conferir autorização atual e [decisões do retorno](DESIGN_HANDOFF.md). Priorizar autoridade, permissões, fontes e medições. Para uma futura E0 autorizada, começar por F0 no [plano](IMPLEMENTATION_PLAN.md). O [relatório de prontidão](implementation_readiness_report.md) registra por que o desenho ainda depende de provas.
+Ler as [evidências E0](docs/evidence/E0.md) e o [retorno 003](DESIGN_HANDOFF.md). O bloqueio imediato é acesso autenticado ao mundo de desenvolvimento; depois, executar [tests/runtime.md](tests/runtime.md) para F1–F5. Decisões Q-07, Q-08, Q-09, Q-11 e Q-12 afetam a validação seguinte; as demais Q seguem abertas sem bloquear a prova técnica.
 
-A divergência sobre offset e pausa pode ser útil ao FoundryDEV após reprodução em build identificada. Até lá, manter a observação como hipótese de runtime na [análise técnica](TECHNICAL_FEASIBILITY.md).
+A divergência sobre offset e pausa continua hipótese de runtime na [análise técnica](TECHNICAL_FEASIBILITY.md); `Sound` não oferece seek em v14, então o seek implementado usa stop + offset e precisa de medição real.

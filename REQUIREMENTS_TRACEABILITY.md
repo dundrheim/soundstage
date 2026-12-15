@@ -2,6 +2,8 @@
 
 **Todos os casos estão Pending.** Os vínculos R abaixo reproduzem os de [§8 da especificação](RULESPEC.md), inclusive quando o caso observa só parte do requisito. As verificações adicionais no fim completam o alcance. [Tarefas](IMPLEMENTATION_PLAN.md) e [testes](TEST_PLAN.md) são futuros. I3 repete todas as linhas.
 
+> **15/12/2026 — E0 parcial:** existem correções técnicas e 43 testes Node isolados ([evidências](docs/evidence/E0.md)), mas **nenhum AC foi executado em runtime**; os status desta matriz não mudam.
+
 |AC|R vinculados|Responsável lógico|Tarefas|Suítes|Resultado a observar e dependência|
 |---|---|---|---|---|---|
 |AC-01|R-01 R-02 R-03 R-04|Console, Engine|F1 B1 U1 U4 I1|T7 T8|Acesso fixo e modos distintos. Fechar e minimizar não param áudio. Mini-player disponível. Q-10|

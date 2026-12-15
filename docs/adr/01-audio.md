@@ -9,3 +9,5 @@ Propor um motor por cliente durante a sessão, com registro de vozes próprias e
 Uma instância por arquivo reduz alocações, porém conflita com sobreposição. Usar documentos de playlist para cada efeito introduz escrita compartilhada em disparos e risco de alterar originais. Web Audio direto dá controle de roteamento ao custo de assumir desbloqueio, streaming e descarte.
 
 A proposta exige medição de memória e término confiável. Se F2 mostrar interferência dos volumes nativos ou falta de controle de rampa, comparar nós exclusivos no mesmo contrato. Não substituir o motor do Foundry.
+
+**Nota E0 (15/12/2026, estático):** no core 14.371, `Sound` não tem `seek`/`set currentTime`/`destroy`; `volume` é ignorado antes do `gainNode`; `currentTime` só existe tocando; o evento natural é `end`. A implementação preliminar usa `game.audio.create({singleton:false})` e seek por stop + offset. Medição de runtime pendente — ver [docs/evidence/E0.md](../evidence/E0.md).

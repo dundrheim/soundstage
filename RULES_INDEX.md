@@ -7,5 +7,6 @@
 Nenhuma versão integral Approved demonstrada. A versão 0.4 foi citada na origem e não veio como documento separado. A revisão documental não identifica uma versão de software.
 
 - [Ida SS-HO-20261214-001](docs/history/SS-HO-20261214-001/DESIGN_HANDOFF.md) preservada. Seu link relativo para a RuleSpec aponta para o original da raiz. Manter esse original imutável e cadastrar novas revisões separadamente.
-- [Retorno SS-HO-20261214-002](DESIGN_HANDOFF.md) registra análise e questões, sem mudança de regra.
-- [Matriz de aceite](REQUIREMENTS_TRACEABILITY.md) e [princípios](DESIGN_PRINCIPLES.md) são leituras auxiliares.
+- [Retorno histórico SS-HO-20261214-002](docs/history/SS-HO-20261214-002/DESIGN_HANDOFF.md) registra análise e questões, sem mudança de regra.
+- [Retorno atual SS-HO-20261215-003](DESIGN_HANDOFF.md) registra E0 parcial (estático/testes), bloqueio de runtime e questões que afetam o próximo passo; nenhuma regra alterada.
+- [Matriz de aceite](REQUIREMENTS_TRACEABILITY.md) e [princípios](DESIGN_PRINCIPLES.md) são leituras auxiliares. Evidências: [E0](docs/evidence/E0.md).
