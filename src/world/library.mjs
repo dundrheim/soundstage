@@ -247,14 +247,123 @@ export class Library {
   }
 
   /**
-   * Get all buttons for a soundboard
+   * Normalize board groups into an ID -> {id, name} map (supports legacy array/string shapes).
+   * @param {Soundboard|null} board
+   * @returns {Object<string, {id: string, name: string}>}
+   */
+  _normalizeGroups(board) {
+    const raw = board?.groups ?? {};
+    const out = {};
+    if (Array.isArray(raw)) {
+      raw.forEach((entry, index) => {
+        const id = typeof entry === "string" ? entry : (entry?.id ?? `group_${index}`);
+        const name = typeof entry === "string" ? entry : (entry?.name ?? id);
+        if (id) out[id] = { ...(typeof entry === "object" && entry ? entry : {}), id, name };
+      });
+      return out;
+    }
+    if (raw && typeof raw === "object") {
+      for (const [key, value] of Object.entries(raw)) {
+        if (!value) continue;
+        const id = typeof value === "object" && value.id ? value.id : key;
+        const name = typeof value === "string" ? value : (value.name ?? id);
+        if (id) out[id] = { ...(typeof value === "object" ? value : {}), id, name };
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Get groups belonging to a soundboard.
+   * @param {string} boardId
+   * @returns {Array<{id: string, name: string}>}
+   */
+  getGroupsForBoard(boardId) {
+    const groups = this._normalizeGroups(this.getSoundboard(boardId));
+    return Object.values(groups).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /**
+   * Get all buttons for a soundboard (in board order).
    * @param {string} boardId
    * @returns {SFXButton[]}
    */
   getButtonsForBoard(boardId) {
     const board = this.getSoundboard(boardId);
     if (!board) return [];
-    return board.buttonIds.map(id => this.getButton(id)).filter(Boolean);
+    return (board.buttonIds ?? []).map(id => this.getButton(id)).filter(Boolean);
+  }
+
+  /**
+   * All distinct asset tags in the catalog.
+   * @returns {string[]}
+   */
+  getAllTags() {
+    const catalog = this.worldStore.getCatalog();
+    const tags = new Set();
+    for (const asset of Object.values(catalog.assets ?? {})) {
+      for (const tag of asset.tags ?? []) {
+        if (typeof tag === "string" && tag.trim()) tags.add(tag.trim());
+      }
+    }
+    return Array.from(tags).sort((a, b) => a.localeCompare(b));
+  }
+
+  /**
+   * Human-readable references blocking asset deletion.
+   * @param {string} assetId
+   * @returns {string[]}
+   */
+  getAssetReferenceLabels(assetId) {
+    const catalog = this.worldStore.getCatalog();
+    return this.getAssetReferences(assetId).map((ref) => {
+      const [type, ...rest] = ref.split(":");
+      const id = rest.join(":");
+      if (type === "button") {
+        const label = catalog.sfxButtons?.[id]?.label ?? id;
+        return `button:${label} (${id})`;
+      }
+      if (type === "layer") return `layer:${catalog.ambientLayers?.[id]?.name ?? id}`;
+      if (type === "entry") return `entry:${catalog.playlistEntries?.[id]?.label ?? id}`;
+      return ref;
+    });
+  }
+
+  /**
+   * Favorite SFX button IDs (user preference).
+   * @returns {string[]}
+   */
+  getButtonFavorites() {
+    try {
+      return game.settings.get("soundstage", "sfxFavorites") || [];
+    } catch (error) {
+      return [];
+    }
+  }
+
+  /** @param {string} buttonId */
+  isButtonFavorite(buttonId) {
+    return this.getButtonFavorites().includes(buttonId);
+  }
+
+  /**
+   * Toggle favorite status of a soundboard button in user settings.
+   * @param {string} buttonId
+   * @returns {Promise<boolean>} new favorite state
+   */
+  async toggleButtonFavorite(buttonId) {
+    const favorites = [...this.getButtonFavorites()];
+    const index = favorites.indexOf(buttonId);
+    let isFavorite;
+    if (index >= 0) {
+      favorites.splice(index, 1);
+      isFavorite = false;
+    } else {
+      favorites.push(buttonId);
+      isFavorite = true;
+    }
+    await game.settings.set("soundstage", "sfxFavorites", favorites);
+    return isFavorite;
   }
 
   /**

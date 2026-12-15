@@ -53,7 +53,42 @@
     "StatusNative": "Nativo",
     "StatusEditUnlocked": "Edição Liberada",
     "StatusReady": "Console pronta",
-    "ActiveVoices": "{count} ativo(s)"
+    "ActiveVoices": "{count} ativo(s)",
+    "SearchSfx": "Buscar SFX",
+    "Favorites": "Favoritos",
+    "Favorite": "Favorito",
+    "Group": "Grupo",
+    "AllGroups": "Todos os grupos",
+    "NoGroup": "Sem grupo",
+    "NewGroup": "Novo grupo",
+    "GroupName": "Nome do grupo",
+    "AddGroup": "Adicionar grupo",
+    "Inspector": "Inspector",
+    "CloseInspector": "Fechar inspector",
+    "ButtonName": "Nome",
+    "ButtonIcon": "Ícone",
+    "ButtonImage": "Imagem",
+    "ButtonColor": "Cor",
+    "ImagePlaceholder": "caminho ou URL",
+    "IconDefault": "Padrão",
+    "Tags": "Tags",
+    "TagsHint": "separadas por vírgula",
+    "Preview": "Prévia",
+    "DeleteButton": "Remover botão",
+    "Save": "Salvar",
+    "MoveUp": "Mover antes",
+    "MoveDown": "Mover depois",
+    "NoSfxMatch": "Nenhum botão SFX corresponde ao filtro atual.",
+    "AllTags": "Todas as tags",
+    "DeleteAsset": "Remover da biblioteca",
+    "AssetInUse": "Asset em uso",
+    "PreviewFailed": "Falha na prévia",
+    "SaveFailed": "Não foi possível salvar",
+    "ButtonSaved": "Botão salvo",
+    "ButtonDeleted": "Botão removido (asset de áudio preservado)",
+    "GroupCreated": "Grupo criado",
+    "AssetRemoved": "Asset removido da biblioteca (arquivo preservado)",
+    "DeleteFailed": "Não foi possível remover"
   },
   "soundstage": {
     "settings": {
@@ -72,6 +107,10 @@
       "userFavorites": {
         "name": "Favoritos do Usuário",
         "hint": "Lista de IDs de assets favoritos."
+      },
+      "sfxFavorites": {
+        "name": "Favoritos de SFX",
+        "hint": "Lista de IDs de botões do Soundboard favoritos."
       },
       "personalMix": {
         "name": "Mix Pessoal",

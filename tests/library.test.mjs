@@ -114,3 +114,46 @@ test("Library toggleFavorite persists to user settings", async () => {
   assert.equal(await library.toggleFavorite("a1"), false);
   assert.deepEqual(settingsStore.get("soundstage.userFavorites"), []);
 });
+
+test("Library button favorites, tags, reference labels and groups", async () => {
+  const { settingsStore } = installFakeFoundry();
+  settingsStore.set("soundstage.sfxFavorites", []);
+  const store = makeCatalog();
+  await store.loadCatalog();
+  const catalog = store.getCatalog();
+  catalog.assets.a1 = { id: "a1", name: "Thunder", tags: ["storm", "loud"], categories: ["sfx"] };
+  catalog.assets.a2 = { id: "a2", name: "Wind", tags: ["storm"], categories: ["ambience"] };
+  catalog.sfxButtons.b1 = { id: "b1", assetId: "a1", label: "Thunder hit" };
+  catalog.soundboards.default = {
+    id: "default",
+    name: "Default",
+    buttonIds: ["b1"],
+    groups: { g1: { id: "g1", name: "Weather" } }
+  };
+
+  const library = new Library(store);
+  library.rebuildIndexes();
+
+  assert.equal(library.isButtonFavorite("b1"), false);
+  assert.equal(await library.toggleButtonFavorite("b1"), true);
+  assert.equal(library.isButtonFavorite("b1"), true);
+  assert.deepEqual(settingsStore.get("soundstage.sfxFavorites"), ["b1"]);
+  assert.equal(await library.toggleButtonFavorite("b1"), false);
+
+  assert.deepEqual(library.getAllTags(), ["loud", "storm"]);
+  assert.deepEqual(library.getGroupsForBoard("default").map((g) => g.id), ["g1"]);
+  const labels = library.getAssetReferenceLabels("a1");
+  assert.ok(labels[0].includes("Thunder hit"));
+  assert.equal(library.getAssets({ tags: ["storm"] }).length, 2);
+});
+
+test("WorldStore applyStoredCatalog only accepts newer valid catalogs", async () => {
+  const store = makeCatalog();
+  await store.loadCatalog();
+  const next = { ...store.getCatalog(), revision: 2, assets: { a1: { id: "a1", name: "Synced" } } };
+  assert.equal(store.applyStoredCatalog(next), true);
+  assert.equal(store.getRevision(), 2);
+  assert.equal(store.getAsset?.("a1"), undefined);
+  assert.equal(store.applyStoredCatalog({ ...next, revision: 1 }), false);
+  assert.equal(store.applyStoredCatalog({ ...next, worldId: "other-world", revision: 9 }), false);
+});

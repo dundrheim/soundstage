@@ -63,6 +63,7 @@ export class SFXManager {
     }
 
     const origin = options.isPreview ? "preview" : "collective";
+    if (origin === "preview") await this._stopPreviewVoices();
 
     try {
       const voice = await this.audioEngine.createVoice({
@@ -78,8 +79,10 @@ export class SFXManager {
       // Track for management and auto-cleanup on natural end.
       this._activeVoices.set(voice.instanceId, {
         buttonId,
+        assetId: asset.id,
         generation: voice.generation,
-        origin
+        origin,
+        isPreview: options.isPreview === true
       });
       this.audioEngine.onEnded(voice.instanceId, () => {
         this._activeVoices.delete(voice.instanceId);
@@ -112,6 +115,110 @@ export class SFXManager {
   }
 
   /**
+   * Stop preview voices (GM audition; R-09 keeps at most one preview voice).
+   * @private
+   */
+  async _stopPreviewVoices() {
+    const ids = Array.from(this._activeVoices.entries())
+      .filter(([, data]) => data.origin === "preview" || data.isPreview === true)
+      .map(([id]) => id);
+    if (!ids.length) return 0;
+    await Promise.all(ids.map((id) => this.audioEngine.stop(id)));
+    ids.forEach((id) => this._activeVoices.delete(id));
+    this._notifyChange();
+    return ids.length;
+  }
+
+  /** Stop local collective voices of a button without broadcasting. @private */
+  async _stopLocalButton(buttonId) {
+    const ids = Array.from(this._activeVoices.entries())
+      .filter(([, data]) => data.buttonId === buttonId && data.origin !== "preview" && !data.isPreview)
+      .map(([id]) => id);
+    if (!ids.length) return 0;
+    await Promise.all(ids.map((id) => this.audioEngine.stop(id)));
+    ids.forEach((id) => this._activeVoices.delete(id));
+    this._notifyChange();
+    return ids.length;
+  }
+
+  /** Stop all preview voices. */
+  async stopPreview() {
+    return this._stopPreviewVoices();
+  }
+
+  /**
+   * GM-only preview of a soundboard button (R-09). No collective state or impulse is touched.
+   * @param {string} buttonId
+   */
+  async previewButton(buttonId) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const button = this.library.getButton?.(buttonId);
+    if (!button) return { success: false, error: "Button not found" };
+    await this._stopPreviewVoices();
+    return this.triggerButton(buttonId, { isPreview: true });
+  }
+
+  /**
+   * GM-only preview of a library asset (even before it becomes a button).
+   * @param {string} assetId
+   */
+  async previewAsset(assetId) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const asset = this.library.getAsset?.(assetId);
+    if (!asset) return { success: false, error: "Asset not found" };
+    await this._stopPreviewVoices();
+    try {
+      const voice = await this.audioEngine.createVoice({
+        assetId: asset.id,
+        locator: asset.locator,
+        origin: "preview",
+        channel: "sfx",
+        loop: false,
+        volume: 1.0,
+        isPreview: true
+      });
+      this._activeVoices.set(voice.instanceId, {
+        buttonId: null,
+        assetId: asset.id,
+        generation: voice.generation,
+        origin: "preview",
+        isPreview: true
+      });
+      this.audioEngine.onEnded(voice.instanceId, () => {
+        this._activeVoices.delete(voice.instanceId);
+        this._notifyChange();
+      });
+      await this.audioEngine.play(voice.instanceId);
+      this._notifyChange();
+      return { success: true, instanceId: voice.instanceId };
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
+  }
+
+  /**
+   * Stop all collective instances of a button locally and broadcast the stop to other clients.
+   * @param {string} buttonId
+   * @param {{broadcast?: boolean}} [options]
+   */
+  async stopButton(buttonId, options = {}) {
+    if (!buttonId) return { success: false, error: "Button not found" };
+    const allowed = this.permissionManager?.can?.(game.user?.id, "play", "sfx", buttonId) ?? false;
+    if (!allowed) return { success: false, error: "Permission denied" };
+    const stopped = await this._stopLocalButton(buttonId);
+    if (options.broadcast !== false && this.soundstage?.sessionTransport) {
+      const session = this.soundstage?.sessionCoordinator?.getSessionState?.();
+      this.soundstage.sessionTransport.broadcastImpulse({
+        type: "sfxStop",
+        buttonId,
+        stopEpoch: Number(session?.stopEpoch) || 0,
+        senderId: game.user?.id ?? null
+      });
+    }
+    return { success: true, stopped };
+  }
+
+  /**
    * Handle incoming collective SFX impulse
    * @param {Object} impulse
    * @returns {Promise<void>}
@@ -140,6 +247,11 @@ export class SFXManager {
       return;
     }
 
+    if (impulse.type === "sfxStop") {
+      await this._stopLocalButton(impulse.buttonId ?? null);
+      return;
+    }
+
     // Resolve the asset from the local catalog when a button id is present (do not trust a
     // locator supplied by the sender). Fall back to explicit asset/locator for direct callers.
     let asset = null;
@@ -164,6 +276,7 @@ export class SFXManager {
 
       this._activeVoices.set(voice.instanceId, {
         buttonId: impulse.buttonId ?? null,
+        assetId,
         generation: voice.generation,
         origin: "collective"
       });

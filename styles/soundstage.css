@@ -725,6 +725,207 @@
   background: var(--ss-inset);
 }
 
+.soundstage-console .ss-search-compact {
+  width: 124px;
+  min-height: 24px;
+  height: 24px;
+  padding: 2px 6px;
+  font-size: 11px;
+  background: var(--ss-inset);
+}
+
+.soundstage-console .ss-color-input {
+  width: 34px;
+  height: 24px;
+  min-height: 24px;
+  padding: 1px;
+  border: 1px solid var(--ss-line);
+  border-radius: 5px;
+  background: var(--ss-inset);
+}
+
+.soundstage-console .ss-btn-danger {
+  border-color: var(--ss-danger-line);
+  color: var(--ss-danger-ink);
+  background: rgba(248, 113, 113, 0.12);
+}
+
+.soundstage-console .ss-btn-danger:hover:not(:disabled) {
+  border-color: var(--ss-danger);
+  background: rgba(248, 113, 113, 0.22);
+}
+
+.soundstage-console .ss-btn-primary {
+  border-color: var(--ss-sfx);
+  color: var(--ss-sfx);
+  background: color-mix(in srgb, var(--ss-sfx) 14%, var(--ss-surface));
+}
+
+/* Compact SFX Inspector (shown only when GM edit is unlocked and a button is selected) */
+.ss-inspector {
+  flex: none;
+  display: grid;
+  gap: 5px;
+  margin-bottom: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-radius-sm);
+  background: var(--ss-panel);
+}
+
+.ss-inspector-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ss-inspector-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ss-text);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.ss-inspector-asset {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ss-muted);
+  font-size: 10px;
+}
+
+.ss-inspector-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+}
+
+.ss-inspector-grid .ss-field {
+  font-size: 10px;
+  color: var(--ss-muted);
+}
+
+.ss-inspector-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.ss-inspector-actions .ss-btn-primary { margin-left: auto; }
+
+/* SFX tile personalization / edit affordances */
+.ss-sfx-item {
+  --ss-btn-color: var(--ss-sfx);
+}
+
+.ss-sfx-item.selected {
+  border-color: var(--ss-btn-color);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ss-btn-color) 55%, transparent);
+}
+
+.ss-sfx-item.dragging { opacity: 0.45; }
+
+.ss-sfx-item.drop-before {
+  box-shadow: -3px 0 0 0 var(--ss-sfx);
+}
+
+.ss-sfx-item.drop-after {
+  box-shadow: 3px 0 0 0 var(--ss-sfx);
+}
+
+.soundstage-console .ss-sfx-edit-btn,
+.soundstage-console .ss-sfx-fav {
+  position: absolute;
+  top: 3px;
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ss-muted);
+  font-size: 9px;
+  z-index: 2;
+  opacity: 0.55;
+}
+
+.soundstage-console .ss-sfx-edit-btn { left: 3px; }
+.soundstage-console .ss-sfx-fav { right: 3px; }
+
+.soundstage-console .ss-sfx-edit-btn:hover,
+.soundstage-console .ss-sfx-fav:hover { opacity: 1; background: var(--ss-raised); }
+
+.soundstage-console .ss-sfx-fav.active {
+  color: var(--ss-sfx);
+  opacity: 1;
+}
+
+.ss-sfx-item .ss-sfx-glyph { color: var(--ss-btn-color, var(--ss-sfx)); }
+
+.ss-sfx-item .ss-sfx-state { color: var(--ss-btn-color, var(--ss-sfx)); }
+
+.ss-sfx-image {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 5px;
+  border: 1px solid var(--ss-line);
+  pointer-events: none;
+}
+
+/* Library filters/favorites/asset actions */
+.ss-library-toolbar {
+  flex-wrap: wrap;
+}
+
+.soundstage-console .ss-filter-select {
+  max-width: 96px;
+  min-height: 26px;
+  padding: 2px 5px;
+  font-size: 10px;
+  background: var(--ss-inset);
+}
+
+.soundstage-console .ss-filter-toggle,
+.soundstage-console .ss-asset-fav,
+.soundstage-console .ss-asset-preview {
+  color: var(--ss-muted);
+}
+
+.soundstage-console .ss-filter-toggle.active,
+.soundstage-console .ss-asset-fav.active {
+  color: var(--ss-sfx);
+}
+
+.ss-asset-tag {
+  flex: none;
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ss-dim);
+  font-size: 9px;
+}
+
+.soundstage-console .ss-asset-delete {
+  min-height: 20px;
+  padding: 1px 5px;
+  font-size: 10px;
+}
+
 /* Compact informative empty states */
 .ss-empty {
   grid-column: 1 / -1;

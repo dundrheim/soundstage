@@ -70,6 +70,71 @@ test("console.hbs renders the three tabs, library and soundboard controls", { sk
   assert.equal(html.includes("data-ss-console-close"), false);
 });
 
+test("console.hbs renders SFX inspector, personalization, favorites and filters when edit is unlocked", { skip: !hasHandlebars }, () => {
+  const context = {
+    ...baseContext(),
+    showGridEdit: true,
+    showInspector: true,
+    buttonSearch: "hit",
+    buttonGroups: [{ id: "g1", name: "Combat", selected: false }],
+    buttonGroupOptions: [
+      { id: "", name: "All groups", selected: true },
+      { id: "__none__", name: "No group", selected: false },
+      { id: "g1", name: "Combat", selected: false }
+    ],
+    buttonFavoritesOnly: false,
+    iconOptions: [{ id: "", label: "Default", selected: false }, { id: "fa-burst", label: "burst", selected: true }],
+    inspectorGroupOptions: [{ id: "", name: "No group", selected: false }, { id: "g1", name: "Combat", selected: true }],
+    selectedButton: {
+      id: "b1", label: "Dramatic Hit", assetName: "Rain", icon: "fa-burst",
+      image: "worlds/w/soundstage/hit.png", color: "#12ab34", groupId: "g1",
+      tagsText: "combat, impact", favorite: true, isPreviewActive: false,
+      canMoveUp: false, canMoveDown: true
+    },
+    libraryTagOptions: [{ id: "combat", name: "combat", selected: false }],
+    assetFavoritesOnly: false,
+    hasAnyButtons: true,
+    libraryAssets: [{ id: "a1", name: "Rain", category: "sfx", tags: ["combat"], tagsText: "combat", favorite: true, referenceCount: 1 }],
+    sfxButtons: [{
+      id: "b1", label: "Dramatic Hit", glyph: "fa-burst", image: "worlds/w/soundstage/hit.png",
+      color: "#12ab34", accent: "#12ab34", favorite: true, playing: true, instances: 2,
+      multiple: true, selected: true, canMoveUp: true, canMoveDown: false
+    }]
+  };
+  const html = renderConsole(context);
+
+  assert.ok(html.includes("data-inspector"));
+  assert.ok(html.includes("data-ss-inspector-label"));
+  assert.ok(html.includes("data-ss-inspector-image"));
+  assert.ok(html.includes("data-ss-inspector-color"));
+  assert.ok(html.includes("data-action=\"sfxSave\""));
+  assert.ok(html.includes("data-action=\"sfxDelete\""));
+  assert.ok(html.includes("data-action=\"sfxPreview\""));
+  assert.ok(html.includes("data-action=\"sfxFavorite\""));
+  assert.ok(html.includes("data-action=\"sfxMove\""));
+  assert.ok(html.includes("data-action=\"groupCreate\""));
+  assert.ok(html.includes("data-ss-button-search"));
+  assert.ok(html.includes("data-ss-group-filter"));
+  assert.ok(html.includes("draggable=\"true\""));
+  assert.ok(html.includes("--ss-btn-color: #12ab34"));
+  assert.ok(html.includes("class=\"ss-sfx-image\""));
+  assert.ok(html.includes("2×"));
+  assert.ok(html.includes("data-action=\"assetFavorite\""));
+  assert.ok(html.includes("data-ss-tag-filter"));
+  assert.ok(html.includes("ss-asset-tag"));
+  assert.ok(html.includes("data-action=\"assetDelete\""));
+});
+
+test("console.hbs keeps structural edit affordances hidden while Live edit is locked", { skip: !hasHandlebars }, () => {
+  const context = { ...baseContext(), showGridEdit: false, showInspector: false, editUnlocked: false };
+  const html = renderConsole(context);
+  assert.equal(html.includes("data-inspector"), false);
+  assert.equal(html.includes("data-action=\"sfxSave\""), false);
+  assert.equal(html.includes("draggable=\"true\""), false);
+  assert.equal(html.includes("data-action=\"sfxDelete\""), false);
+  assert.equal(html.includes("data-action=\"assetDelete\""), false);
+});
+
 test("console.hbs renders empty hints without assets or buttons", { skip: !hasHandlebars }, () => {
   const context = { ...baseContext(), libraryAssets: [], sfxButtons: [], userIsGM: false };
   const html = renderConsole(context);

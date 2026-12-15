@@ -213,18 +213,21 @@ export class ImportManager {
    * @returns {Promise<{success: boolean, boardId?: string, buttonId?: string, existing?: boolean, error?: string}>}
    */
   async addAssetToSoundboard(assetId, options = {}) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
     const catalog = this.worldStore.getCatalog();
     const asset = catalog.assets[assetId];
     if (!asset) return { success: false, error: "Asset not found" };
 
     const boardId = options.boardId || "default";
-    const board = catalog.soundboards[boardId] ?? {
+    const board = this._normalizeBoard(catalog.soundboards[boardId] ?? {
       id: boardId,
       name: "Default",
       buttonIds: [],
       groups: {}
-    };
-    board.buttonIds = [...(board.buttonIds ?? [])];
+    });
+
+    const groupId = options.groupId ?? null;
+    if (groupId && !board.groups[groupId]) return { success: false, error: "Group not found" };
 
     const existingButtonId = board.buttonIds.find(
       (id) => catalog.sfxButtons[id]?.assetId === assetId
@@ -239,8 +242,8 @@ export class ImportManager {
       id: buttonId,
       assetId,
       label: options.label || asset.name,
-      groupId: options.groupId ?? null,
-      presentation: null
+      groupId,
+      presentation: { icon: null, image: null, color: null }
     };
     board.buttonIds.push(buttonId);
     catalog.soundboards[boardId] = board;
@@ -249,6 +252,291 @@ export class ImportManager {
     this.library.rebuildIndexes();
 
     return { success: true, boardId, buttonId, existing: false };
+  }
+
+  /**
+   * Normalize a soundboard shape (button order list + groups map).
+   * @param {Object} board
+   * @returns {Object}
+   * @private
+   */
+  _normalizeBoard(board) {
+    board.id ||= "default";
+    board.name ||= "Default";
+    board.buttonIds = Array.isArray(board.buttonIds) ? [...board.buttonIds] : [];
+    const raw = board.groups ?? {};
+    const groups = {};
+    if (Array.isArray(raw)) {
+      raw.forEach((entry, index) => {
+        const id = typeof entry === "string" ? entry : (entry?.id ?? `group_${index}`);
+        const name = typeof entry === "string" ? entry : (entry?.name ?? id);
+        if (id) groups[id] = { ...(typeof entry === "object" && entry ? entry : {}), id, name };
+      });
+    } else if (raw && typeof raw === "object") {
+      for (const [key, value] of Object.entries(raw)) {
+        if (!value) continue;
+        const id = typeof value === "object" && value.id ? value.id : key;
+        const name = typeof value === "string" ? value : (value.name ?? id);
+        if (id) groups[id] = { ...(typeof value === "object" ? value : {}), id, name };
+      }
+    }
+    board.groups = groups;
+    return board;
+  }
+
+  /**
+   * Find the board that owns a button (optionally constrained by boardId).
+   * @private
+   */
+  _findBoardForButton(buttonId, boardId = null) {
+    const catalog = this.worldStore.getCatalog();
+    if (boardId) {
+      const board = catalog.soundboards[boardId];
+      if (board && (board.buttonIds ?? []).includes(buttonId)) return this._normalizeBoard(board);
+      return null;
+    }
+    for (const board of Object.values(catalog.soundboards)) {
+      if ((board.buttonIds ?? []).includes(buttonId)) return this._normalizeBoard(board);
+    }
+    return null;
+  }
+
+  /**
+   * Update a soundboard button's label/group/presentation without touching the asset or file.
+   * @param {string} buttonId
+   * @param {{label?: string, groupId?: string|null, boardId?: string, presentation?: {icon?: string|null, image?: string|null, color?: string|null}}} patch
+   * @returns {Promise<{success: boolean, button?: Object, error?: string}>}
+   */
+  async updateButton(buttonId, patch = {}) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const button = catalog.sfxButtons?.[buttonId];
+    if (!button) return { success: false, error: "Button not found" };
+
+    const next = { ...button };
+    if (patch.label !== undefined) {
+      const label = String(patch.label ?? "").trim();
+      if (!label || label.length > 80) return { success: false, error: "Invalid label" };
+      next.label = label;
+    }
+
+    const board = this._findBoardForButton(buttonId, patch.boardId ?? null);
+    if (patch.groupId !== undefined) {
+      const groupId = patch.groupId || null;
+      if (groupId) {
+        if (!board) return { success: false, error: "Board not found" };
+        const groups = this._normalizeBoard(board).groups;
+        if (!groups[groupId]) return { success: false, error: "Group not found" };
+      }
+      next.groupId = groupId;
+    }
+
+    const currentPresentation = button.presentation && typeof button.presentation === "object"
+      ? { ...button.presentation }
+      : {};
+    const incoming = patch.presentation && typeof patch.presentation === "object"
+      ? patch.presentation
+      : patch;
+    const presentation = { icon: null, image: null, color: null, ...currentPresentation };
+    if (incoming.icon !== undefined) presentation.icon = incoming.icon;
+    if (incoming.image !== undefined) presentation.image = incoming.image;
+    if (incoming.color !== undefined) presentation.color = incoming.color;
+
+    if (presentation.icon != null && presentation.icon !== "") {
+      const icon = String(presentation.icon).trim();
+      if (!/^fa-[a-z0-9-]+$/i.test(icon)) return { success: false, error: "Invalid icon" };
+      presentation.icon = icon;
+    } else {
+      presentation.icon = null;
+    }
+    if (presentation.image != null && presentation.image !== "") {
+      const image = String(presentation.image).trim();
+      if (image.length > 500 || /^\s*(javascript|data):/i.test(image)) {
+        return { success: false, error: "Invalid image" };
+      }
+      presentation.image = image;
+    } else {
+      presentation.image = null;
+    }
+    if (presentation.color != null && presentation.color !== "") {
+      const color = String(presentation.color).trim();
+      if (!/^#[0-9a-f]{6}$/i.test(color)) return { success: false, error: "Invalid color" };
+      presentation.color = color.toLowerCase();
+    } else {
+      presentation.color = null;
+    }
+    next.presentation = presentation;
+
+    catalog.sfxButtons[buttonId] = next;
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, button: next };
+  }
+
+  /**
+   * Update logical asset metadata (name/tags). Never touches physical files.
+   * @param {string} assetId
+   * @param {{name?: string, tags?: string[]}} patch
+   */
+  async updateAsset(assetId, patch = {}) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const asset = catalog.assets?.[assetId];
+    if (!asset) return { success: false, error: "Asset not found" };
+    const next = { ...asset };
+    if (patch.name !== undefined) {
+      const name = String(patch.name ?? "").trim();
+      if (!name || name.length > 120) return { success: false, error: "Invalid name" };
+      next.name = name;
+    }
+    if (patch.tags !== undefined) {
+      if (!Array.isArray(patch.tags)) return { success: false, error: "Invalid tags" };
+      const tags = [];
+      for (const raw of patch.tags) {
+        const tag = String(raw ?? "").trim();
+        if (!tag) continue;
+        if (tag.length > 30) return { success: false, error: "Invalid tag" };
+        if (!tags.includes(tag)) tags.push(tag);
+      }
+      next.tags = tags;
+    }
+    catalog.assets[assetId] = next;
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, asset: next };
+  }
+
+  /**
+   * Remove a button from its board and from the catalog (logical only; asset/file stay intact).
+   * @param {string} buttonId
+   */
+  async removeButton(buttonId) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const button = catalog.sfxButtons?.[buttonId];
+    if (!button) return { success: false, error: "Button not found" };
+    for (const board of Object.values(catalog.soundboards ?? {})) {
+      if (Array.isArray(board.buttonIds)) {
+        board.buttonIds = board.buttonIds.filter((id) => id !== buttonId);
+      }
+    }
+    delete catalog.sfxButtons[buttonId];
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, buttonId, assetId: button.assetId, fileDeleted: false };
+  }
+
+  /**
+   * Persist a new button order for a board, validating the exact same ID set.
+   * @param {string} boardId
+   * @param {string[]} orderedIds
+   */
+  async reorderButtons(boardId, orderedIds) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const board = catalog.soundboards?.[boardId];
+    if (!board) return { success: false, error: "Board not found" };
+    const current = [...(board.buttonIds ?? [])];
+    if (!Array.isArray(orderedIds) || orderedIds.length !== current.length) {
+      return { success: false, error: "Invalid order" };
+    }
+    const currentSet = new Set(current);
+    const nextSet = new Set(orderedIds);
+    if (nextSet.size !== current.length || orderedIds.some((id) => !currentSet.has(id))) {
+      return { success: false, error: "Invalid order" };
+    }
+    board.buttonIds = [...orderedIds];
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, boardId, buttonIds: [...board.buttonIds] };
+  }
+
+  /**
+   * Move a button one position earlier/later in the board order.
+   * @param {string} buttonId
+   * @param {"up"|"down"} direction
+   * @param {string} [boardId="default"]
+   */
+  async moveButton(buttonId, direction, boardId = "default") {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const board = catalog.soundboards?.[boardId];
+    if (!board) return { success: false, error: "Board not found" };
+    const order = [...(board.buttonIds ?? [])];
+    const index = order.indexOf(buttonId);
+    if (index < 0) return { success: false, error: "Button not on board" };
+    const target = direction === "up" ? index - 1 : direction === "down" ? index + 1 : index;
+    if (target < 0 || target >= order.length) {
+      return { success: true, boardId, buttonIds: order };
+    }
+    order.splice(index, 1);
+    order.splice(target, 0, buttonId);
+    return this.reorderButtons(boardId, order);
+  }
+
+  /**
+   * Create an organization group on a soundboard.
+   * @param {string} boardId
+   * @param {string} name
+   */
+  async createGroup(boardId, name) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const board = catalog.soundboards?.[boardId];
+    if (!board) return { success: false, error: "Board not found" };
+    const normalized = this._normalizeBoard(board);
+    const label = String(name ?? "").trim();
+    if (!label || label.length > 40) return { success: false, error: "Invalid group" };
+    if (Object.values(normalized.groups).some((g) => g.name.toLowerCase() === label.toLowerCase())) {
+      return { success: false, error: "Group already exists" };
+    }
+    const groupId = this.worldStore.generateId("group");
+    normalized.groups[groupId] = { id: groupId, name: label };
+    catalog.soundboards[boardId] = normalized;
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, boardId, groupId, group: normalized.groups[groupId] };
+  }
+
+  /**
+   * Delete a group and detach its buttons (logical only).
+   * @param {string} boardId
+   * @param {string} groupId
+   */
+  async deleteGroup(boardId, groupId) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const board = catalog.soundboards?.[boardId];
+    if (!board) return { success: false, error: "Board not found" };
+    const normalized = this._normalizeBoard(board);
+    if (!normalized.groups[groupId]) return { success: false, error: "Group not found" };
+    delete normalized.groups[groupId];
+    for (const button of Object.values(catalog.sfxButtons ?? {})) {
+      if (button.groupId === groupId) button.groupId = null;
+    }
+    catalog.soundboards[boardId] = normalized;
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, boardId, groupId };
+  }
+
+  /**
+   * Remove a logical asset entry only when no references exist. Never deletes a physical file.
+   * @param {string} assetId
+   */
+  async removeAsset(assetId) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    if (!catalog.assets?.[assetId]) return { success: false, error: "Asset not found" };
+    this.library.rebuildIndexes();
+    const { canDelete, references } = this.library.canDeleteAsset(assetId);
+    if (!canDelete) {
+      return { success: false, error: "Asset in use", references };
+    }
+    delete catalog.assets[assetId];
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, assetId, references: [], fileDeleted: false };
   }
 
   /**

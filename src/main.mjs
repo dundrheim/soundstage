@@ -133,6 +133,7 @@ export const Soundstage = {
     await this._ensureTranslations();
 
     await this.worldStore.loadCatalog();
+    this.library.rebuildIndexes();
     // Socket listeners must exist before the coordinator asks for/receives the initial portrait.
     this.sessionTransport.registerListeners();
     await this.sessionCoordinator.initialize();
@@ -178,7 +179,7 @@ export const Soundstage = {
       const key = typeof setting === 'string' ? setting : setting?.key;
       if (typeof key === 'string' && key.startsWith('soundstage.')) {
         const value = changes?.value ?? setting?.value;
-        this._handleSettingChange(key, value, changes);
+        this._handleSettingChange(key, value, changes, setting?.value);
       }
     });
 
@@ -189,9 +190,41 @@ export const Soundstage = {
     Hooks.once('shutdown', () => this.shutdown());
   },
 
-  _handleSettingChange(setting, value, diff) {
+  _handleSettingChange(setting, value, diff, documentValue = null) {
     if (setting === 'soundstage.audioMasterGain') {
       this.audioEngine?.setMasterGain(value);
+    }
+    if (setting === 'soundstage.catalog') {
+      // World catalog edits made by another client (GM) must reach connected players so their
+      // local SFX resolution and UI reflect the new presentation/buttons.
+      // In Foundry 14.371 the `changes.value` payload for an ObjectField setting can arrive as a
+      // serialized string; prefer object candidates from the Setting document/current store.
+      const candidates = [
+        documentValue,
+        game.settings?.get?.('soundstage', 'catalog'),
+        value,
+        diff?.value
+      ];
+      let candidate = null;
+      for (const raw of candidates) {
+        if (!raw) continue;
+        let parsed = raw;
+        if (typeof raw === 'string') {
+          try {
+            parsed = JSON.parse(raw);
+          } catch (error) {
+            continue;
+          }
+        }
+        if (parsed && typeof parsed === 'object' && parsed.schemaVersion) {
+          candidate = parsed;
+          break;
+        }
+      }
+      if (candidate && this.worldStore?.applyStoredCatalog?.(candidate)) {
+        this.library?.rebuildIndexes?.();
+        if (this.consoleUI?.rendered) this.consoleUI.render();
+      }
     }
   },
 

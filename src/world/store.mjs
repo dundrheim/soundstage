@@ -73,6 +73,23 @@ export class WorldStore {
   }
 
   /**
+   * Apply a catalog received from another client (updateSetting broadcast) when its revision is
+   * newer than the one loaded locally. Returns true when the local catalog was replaced.
+   * @param {Catalog} stored
+   * @returns {boolean}
+   */
+  applyStoredCatalog(stored) {
+    if (!stored || !this._validateCatalog(stored)) return false;
+    const incomingRevision = Number(stored.revision) || 0;
+    if (this._loaded && incomingRevision <= this._revision) return false;
+    this._catalog = stored;
+    this._revision = incomingRevision;
+    this._loaded = true;
+    console.log(`Soundstage | Catalog synced from world (rev ${this._revision})`);
+    return true;
+  }
+
+  /**
    * Get current revision
    * @returns {number}
    */

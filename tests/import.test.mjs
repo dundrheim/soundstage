@@ -115,6 +115,131 @@ test("processBatch reports unknown operation types per item", async () => {
   assert.equal(results[0].status, "failed");
 });
 
+test("updateButton personalizes label/icon/image/color/group without duplicating assets", async () => {
+  const { importer, store, library, uploaded } = await setup();
+  const [imported] = await importer.importFiles([{ name: "hit.ogg", size: 5, type: "audio/ogg" }]);
+  const added = await importer.addAssetToSoundboard(imported.assetId);
+  assert.equal(added.success, true);
+  const group = await importer.createGroup("default", "Combat");
+  assert.equal(group.success, true);
+
+  const updated = await importer.updateButton(added.buttonId, {
+    label: "Dramatic Hit",
+    groupId: group.groupId,
+    presentation: { icon: "fa-burst", image: "worlds/test-world/soundstage/hit.png", color: "#12AB34" }
+  });
+  assert.equal(updated.success, true);
+  const button = store.getCatalog().sfxButtons[added.buttonId];
+  assert.equal(button.label, "Dramatic Hit");
+  assert.equal(button.groupId, group.groupId);
+  assert.deepEqual(button.presentation, {
+    icon: "fa-burst",
+    image: "worlds/test-world/soundstage/hit.png",
+    color: "#12ab34"
+  });
+  assert.equal(Object.keys(store.getCatalog().assets).length, 1);
+  assert.equal(Object.keys(store.getCatalog().sfxButtons).length, 1);
+  assert.equal(uploaded.length, 1);
+  assert.equal(library.getGroupsForBoard("default")[0].name, "Combat");
+
+  // Adding the same asset again must not duplicate the button or upload a file.
+  const again = await importer.addAssetToSoundboard(imported.assetId);
+  assert.equal(again.existing, true);
+  assert.equal(again.buttonId, added.buttonId);
+  assert.equal(uploaded.length, 1);
+
+  const badColor = await importer.updateButton(added.buttonId, { presentation: { color: "red" } });
+  assert.equal(badColor.success, false);
+  const badIcon = await importer.updateButton(added.buttonId, { presentation: { icon: "not-an-icon" } });
+  assert.equal(badIcon.success, false);
+  const badGroup = await importer.updateButton(added.buttonId, { groupId: "missing" });
+  assert.equal(badGroup.success, false);
+  const badLabel = await importer.updateButton(added.buttonId, { label: "   " });
+  assert.equal(badLabel.success, false);
+  assert.equal(store.getCatalog().sfxButtons[added.buttonId].label, "Dramatic Hit");
+});
+
+test("updateAsset edits tags logically and library exposes tags", async () => {
+  const { importer, library, store } = await setup();
+  const [imported] = await importer.importFiles([{ name: "wind.ogg", size: 5, type: "audio/ogg" }]);
+  const updated = await importer.updateAsset(imported.assetId, { name: "Forest Wind", tags: ["weather", " calm ", "weather"] });
+  assert.equal(updated.success, true);
+  const asset = store.getCatalog().assets[imported.assetId];
+  assert.equal(asset.name, "Forest Wind");
+  assert.deepEqual(asset.tags, ["weather", "calm"]);
+  assert.deepEqual(library.getAllTags(), ["calm", "weather"]);
+  assert.equal(library.getAssets({ tags: ["calm"] }).length, 1);
+});
+
+test("reorderButtons and moveButton preserve the exact board button set and order", async () => {
+  const { importer, store, library } = await setup();
+  const [a] = await importer.importFiles([{ name: "a.ogg", size: 1, type: "audio/ogg" }]);
+  const [b] = await importer.importFiles([{ name: "b.ogg", size: 1, type: "audio/ogg" }]);
+  const [c] = await importer.importFiles([{ name: "c.ogg", size: 1, type: "audio/ogg" }]);
+  const ba = await importer.addAssetToSoundboard(a.assetId);
+  const bb = await importer.addAssetToSoundboard(b.assetId);
+  const bc = await importer.addAssetToSoundboard(c.assetId);
+  const original = [ba.buttonId, bb.buttonId, bc.buttonId];
+  assert.deepEqual(store.getCatalog().soundboards.default.buttonIds, original);
+
+  const reordered = await importer.reorderButtons("default", [bc.buttonId, ba.buttonId, bb.buttonId]);
+  assert.equal(reordered.success, true);
+  assert.deepEqual(library.getButtonsForBoard("default").map((btn) => btn.id), [bc.buttonId, ba.buttonId, bb.buttonId]);
+
+  const moved = await importer.moveButton(bb.buttonId, "up", "default");
+  assert.equal(moved.success, true);
+  assert.deepEqual(store.getCatalog().soundboards.default.buttonIds, [bc.buttonId, bb.buttonId, ba.buttonId]);
+
+  const invalid = await importer.reorderButtons("default", [bc.buttonId, ba.buttonId]);
+  assert.equal(invalid.success, false);
+  const duplicate = await importer.reorderButtons("default", [bc.buttonId, bc.buttonId, ba.buttonId]);
+  assert.equal(duplicate.success, false);
+  assert.deepEqual(store.getCatalog().soundboards.default.buttonIds, [bc.buttonId, bb.buttonId, ba.buttonId]);
+});
+
+test("removeButton removes only the logical button; removeAsset blocks references and never deletes files", async () => {
+  const { importer, store, uploaded } = await setup();
+  const [imported] = await importer.importFiles([{ name: "hit.ogg", size: 5, type: "audio/ogg" }]);
+  const added = await importer.addAssetToSoundboard(imported.assetId);
+  const uploadsBefore = uploaded.length;
+
+  const blocked = await importer.removeAsset(imported.assetId);
+  assert.equal(blocked.success, false);
+  assert.equal(blocked.error, "Asset in use");
+  assert.ok(blocked.references.includes(`button:${added.buttonId}`));
+  assert.ok(store.getCatalog().assets[imported.assetId], "referenced asset must stay");
+
+  const removed = await importer.removeButton(added.buttonId);
+  assert.equal(removed.success, true);
+  assert.equal(removed.fileDeleted, false);
+  assert.equal(removed.assetId, imported.assetId);
+  assert.equal(store.getCatalog().sfxButtons[added.buttonId], undefined);
+  assert.ok(store.getCatalog().assets[imported.assetId], "asset/file must remain after button removal");
+  assert.deepEqual(store.getCatalog().soundboards.default.buttonIds, []);
+  assert.equal(uploaded.length, uploadsBefore, "no file operation on button removal");
+
+  const logicalDelete = await importer.removeAsset(imported.assetId);
+  assert.equal(logicalDelete.success, true);
+  assert.equal(logicalDelete.fileDeleted, false);
+  assert.equal(store.getCatalog().assets[imported.assetId], undefined);
+  assert.equal(uploaded.length, uploadsBefore, "no physical file deletion");
+});
+
+test("catalog mutations require GM permission", async () => {
+  const { importer, store } = await setup();
+  const [imported] = await importer.importFiles([{ name: "hit.ogg", size: 5, type: "audio/ogg" }]);
+  const added = await importer.addAssetToSoundboard(imported.assetId);
+  globalThis.game.user = { id: "player1", isGM: false };
+
+  assert.equal((await importer.updateButton(added.buttonId, { label: "Hack" })).error, "Permission denied");
+  assert.equal((await importer.removeButton(added.buttonId)).error, "Permission denied");
+  assert.equal((await importer.reorderButtons("default", [added.buttonId])).error, "Permission denied");
+  assert.equal((await importer.createGroup("default", "Nope")).error, "Permission denied");
+  assert.equal((await importer.removeAsset(imported.assetId)).error, "Permission denied");
+  assert.equal((await importer.addAssetToSoundboard(imported.assetId)).error, "Permission denied");
+  assert.ok(store.getCatalog().sfxButtons[added.buttonId], "button must remain untouched");
+});
+
 test("addAssetToSoundboard creates the default board and one SFX button per asset", async () => {
   const { importer, store } = await setup();
 

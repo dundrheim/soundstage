@@ -74,12 +74,19 @@
  */
 
 /**
+ * @typedef {Object} SFXButtonPresentation
+ * @property {string|null} icon   Font Awesome icon name (fa-*)
+ * @property {string|null} image  Path or URL for button image
+ * @property {string|null} color  Hex color (#rrggbb)
+ */
+
+/**
  * @typedef {Object} SFXButton
  * @property {string} id
  * @property {string} assetId
  * @property {string} label
  * @property {string|null} groupId
- * @property {Object|null} presentation
+ * @property {SFXButtonPresentation|null} presentation
  */
 
 /**

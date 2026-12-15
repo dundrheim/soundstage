@@ -77,6 +77,15 @@ export const SoundstageSettings = {
       default: []
     });
 
+    game.settings.register("soundstage", "sfxFavorites", {
+      name: "soundstage.settings.sfxFavorites.name",
+      hint: "soundstage.settings.sfxFavorites.hint",
+      scope: "user",
+      config: false,
+      type: new ArrayField(new StringField(), { initial: [] }),
+      default: []
+    });
+
     // Client-scoped settings (personal mixer, ephemeral UI state)
     game.settings.register("soundstage", "personalMix", {
       name: "soundstage.settings.personalMix.name",

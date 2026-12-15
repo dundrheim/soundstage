@@ -135,6 +135,213 @@ test("mixer drag defers console re-render and mixer-only portraits avoid full re
   assert.equal(app._renderDeferred, true);
 });
 
+function richSoundstage(overrides = {}) {
+  const sessionState = { mode: "soundstage", suspended: false, gmMixerState: { master: 1, sfx: 1, ambience: 1, music: 1, mute: false }, boardState: { activeBoardId: "default" } };
+  const calls = { updateButton: [], updateAsset: [], removeButton: [], moveButton: [], reorder: [], createGroup: [], removeAsset: [], previewButton: [], previewAsset: [], favoriteButton: null, favoriteAsset: null };
+  const buttons = {
+    b1: { id: "b1", assetId: "a1", label: "Hit", groupId: "g1", presentation: { icon: "fa-burst", image: "worlds/x/hit.png", color: "#ff0000" } },
+    b2: { id: "b2", assetId: "a2", label: "Miss", groupId: null, presentation: null }
+  };
+  const assets = {
+    a1: { id: "a1", name: "Hit Audio", categories: ["sfx"], tags: ["combat", "impact"] },
+    a2: { id: "a2", name: "Miss Audio", categories: ["sfx"], tags: ["wind"] }
+  };
+  return {
+    sessionCoordinator: {
+      getSessionState: () => sessionState,
+      subscribeToPortraits: () => () => {},
+      submitCommand: async (command) => ({ success: true, command })
+    },
+    worldStore: { getCatalog: () => ({ soundscapes: {}, assets, sfxButtons: buttons }) },
+    library: {
+      getAssets: ({ query = "", tags = [], favoritesOnly = false } = {}) => Object.values(assets).filter((asset) => {
+        if (tags?.length && !tags.every((tag) => asset.tags.includes(tag))) return false;
+        if (favoritesOnly && asset.id !== "a1") return false;
+        return asset.name.toLowerCase().includes(query.toLowerCase()) || asset.tags.some((tag) => tag.includes(query.toLowerCase()));
+      }),
+      getAllTags: () => ["combat", "impact", "wind"],
+      getFavorites: () => ["a1"],
+      getAssetReferences: (id) => (id === "a1" ? ["button:b1"] : []),
+      getAssetReferenceLabels: () => ["button:Hit (b1)"],
+      getButtonFavorites: () => ["b1"],
+      toggleButtonFavorite: async (id) => { calls.favoriteButton = id; return true; },
+      toggleFavorite: async (id) => { calls.favoriteAsset = id; return true; },
+      getSoundboard: () => ({ id: "default", name: "Default", buttonIds: ["b1", "b2"], groups: { g1: { id: "g1", name: "Combat" } } }),
+      getGroupsForBoard: () => [{ id: "g1", name: "Combat" }],
+      getButtonsForBoard: () => [buttons.b1, buttons.b2],
+      getButton: (id) => buttons[id] ?? null,
+      getAsset: (id) => assets[id] ?? null
+    },
+    sfxManager: {
+      getActiveVoices: () => [
+        { instanceId: "v1", buttonId: "b1", origin: "collective" },
+        { instanceId: "v2", buttonId: "b1", origin: "collective" },
+        { instanceId: "v3", buttonId: null, assetId: "a2", origin: "preview" }
+      ],
+      previewButton: async (id) => { calls.previewButton.push(id); return { success: true }; },
+      previewAsset: async (id) => { calls.previewAsset.push(id); return { success: true }; },
+      stopButton: async () => ({ success: true, stopped: 2 })
+    },
+    importManager: {
+      updateButton: async (id, patch) => { calls.updateButton.push([id, patch]); return { success: true, button: { ...buttons[id], ...patch } }; },
+      updateAsset: async (id, patch) => { calls.updateAsset.push([id, patch]); return { success: true }; },
+      removeButton: async (id) => { calls.removeButton.push(id); return { success: true }; },
+      moveButton: async (...args) => { calls.moveButton.push(args); return { success: true }; },
+      reorderButtons: async (...args) => { calls.reorder.push(args); return { success: true }; },
+      createGroup: async (...args) => { calls.createGroup.push(args); return { success: true, groupId: "g2", group: { id: "g2", name: args[1] } }; },
+      removeAsset: async (id) => { calls.removeAsset.push(id); return { success: true }; }
+    },
+    calls,
+    ...overrides
+  };
+}
+
+test("_prepareContext exposes presentation, favorites, groups, overlap counts and inspector when unlocked", async () => {
+  globalThis.game.user = { id: "gm1", isGM: true };
+  const app = new ConsoleUI(richSoundstage());
+  await app.initialize();
+  app._editUnlocked = true;
+  app._selectedButtonId = "b1";
+
+  const context = await app._prepareContext({});
+  const hit = context.sfxButtons.find((b) => b.id === "b1");
+  assert.equal(hit.label, "Hit");
+  assert.equal(hit.glyph, "fa-burst");
+  assert.equal(hit.image, "worlds/x/hit.png");
+  assert.equal(hit.color, "#ff0000");
+  assert.equal(hit.accent, "#ff0000");
+  assert.equal(hit.favorite, true);
+  assert.equal(hit.groupId, "g1");
+  assert.equal(hit.playing, true);
+  assert.equal(hit.instances, 2);
+  assert.equal(hit.multiple, true);
+  assert.equal(hit.selected, true);
+  assert.ok(context.activeVoicesLabel);
+  assert.equal(context.showInspector, true);
+  assert.equal(context.showGridEdit, true);
+  assert.equal(context.selectedButton.label, "Hit");
+  assert.equal(context.selectedButton.assetName, "Hit Audio");
+  assert.equal(context.selectedButton.tagsText, "combat, impact");
+  assert.equal(context.buttonGroupOptions.length, 3);
+  assert.equal(context.libraryAssets[0].favorite, true);
+  assert.equal(context.libraryAssets[0].tagsText, "combat, impact");
+  assert.equal(context.libraryAssets[0].referenceCount, 1);
+});
+
+test("SFX filters (search, favorites, group) narrow the soundboard while server data stays intact", async () => {
+  globalThis.game.user = { id: "gm1", isGM: true };
+  const app = new ConsoleUI(richSoundstage());
+  await app.initialize();
+  app._editUnlocked = true;
+
+  app._buttonSearch = "miss";
+  let context = await app._prepareContext({});
+  assert.deepEqual(context.sfxButtons.map((b) => b.id), ["b2"]);
+
+  app._buttonSearch = "";
+  app._buttonFavoritesOnly = true;
+  context = await app._prepareContext({});
+  assert.deepEqual(context.sfxButtons.map((b) => b.id), ["b1"]);
+
+  app._buttonFavoritesOnly = false;
+  app._buttonGroupFilter = "g1";
+  context = await app._prepareContext({});
+  assert.deepEqual(context.sfxButtons.map((b) => b.id), ["b1"]);
+
+  app._assetTagFilter = "wind";
+  context = await app._prepareContext({});
+  assert.deepEqual(context.libraryAssets.map((a) => a.id), ["a2"]);
+});
+
+test("edit actions require Live unlock and GM role", async () => {
+  globalThis.game.user = { id: "gm1", isGM: true };
+  const soundstage = richSoundstage();
+  const app = new ConsoleUI(soundstage);
+  await app.initialize();
+  app._selectedButtonId = "b1";
+
+  assert.equal((await app._onSfxSave()).error, "Permission denied");
+  await app._onSfxDelete({}, "b1");
+  await app._onSfxMove({}, "b1", "up");
+  await app._onGroupCreate();
+  await app._onAssetDelete({}, "a1");
+  assert.equal(soundstage.calls.removeButton.length, 0);
+  assert.equal(soundstage.calls.moveButton.length, 0);
+  assert.equal(soundstage.calls.removeAsset.length, 0);
+
+  app._editUnlocked = true;
+  globalThis.game.user = { id: "player1", isGM: false };
+  assert.equal((await app._onSfxSave()).error, "Permission denied");
+  await app._onSfxDelete({}, "b1");
+  assert.equal(soundstage.calls.removeButton.length, 0);
+  globalThis.game.user = { id: "gm1", isGM: true };
+});
+
+test("Inspector save updates button presentation/tags; preview and favorites call managers", async () => {
+  globalThis.game.user = { id: "gm1", isGM: true };
+  const soundstage = richSoundstage();
+  const app = new ConsoleUI(soundstage);
+  await app.initialize();
+  app._editUnlocked = true;
+  app._selectedButtonId = "b1";
+  const values = {
+    "[data-ss-inspector-label]": { value: "Big Hit" },
+    "[data-ss-inspector-icon]": { value: "fa-burst" },
+    "[data-ss-inspector-image]": { value: "worlds/x/hit2.png" },
+    "[data-ss-inspector-color]": { value: "#00ff00" },
+    "[data-ss-inspector-group]": { value: "g1" },
+    "[data-ss-inspector-tags]": { value: "combat, impact, boss" }
+  };
+  app.element = { querySelector: (selector) => values[selector] ?? null, querySelectorAll: () => [] };
+
+  const saved = await app._onSfxSave();
+  assert.equal(saved.success, true);
+  assert.equal(soundstage.calls.updateButton.length, 1);
+  const [buttonId, patch] = soundstage.calls.updateButton[0];
+  assert.equal(buttonId, "b1");
+  assert.equal(patch.label, "Big Hit");
+  assert.deepEqual(patch.presentation, { icon: "fa-burst", image: "worlds/x/hit2.png", color: "#00ff00" });
+  assert.deepEqual(soundstage.calls.updateAsset[0], ["a1", { tags: ["combat", "impact", "boss"] }]);
+
+  await app._onSfxPreview({}, { dataset: { buttonId: "b1" } });
+  await app._onSfxPreview({}, { dataset: { assetId: "a1" } });
+  assert.deepEqual(soundstage.calls.previewButton, ["b1"]);
+  assert.deepEqual(soundstage.calls.previewAsset, ["a1"]);
+
+  await app._onSfxFavorite({}, "b1");
+  await app._onAssetFavorite({}, "a1");
+  assert.equal(soundstage.calls.favoriteButton, "b1");
+  assert.equal(soundstage.calls.favoriteAsset, "a1");
+
+  globalThis.game.user = { id: "player1", isGM: false };
+  await app._onSfxPreview({}, { dataset: { assetId: "a1" } });
+  assert.deepEqual(soundstage.calls.previewAsset, ["a1"], "non-GM preview must be ignored");
+});
+
+test("reorder drop, move, delete and group creation persist through ImportManager", async () => {
+  globalThis.game.user = { id: "gm1", isGM: true };
+  const soundstage = richSoundstage();
+  const app = new ConsoleUI(soundstage);
+  await app.initialize();
+  app._editUnlocked = true;
+
+  await app._reorderDroppedButton("b2", "b1", false);
+  assert.deepEqual(soundstage.calls.reorder.at(-1), ["default", ["b2", "b1"]]);
+  await app._onSfxMove({}, "b1", "up");
+  assert.deepEqual(soundstage.calls.moveButton[0], ["b1", "up", "default"]);
+  await app._onSfxDelete({}, "b1");
+  assert.deepEqual(soundstage.calls.removeButton, ["b1"]);
+  assert.equal(app._selectedButtonId, null);
+
+  app.element = { querySelector: () => ({ value: "Boss" }), querySelectorAll: () => [] };
+  await app._onGroupCreate();
+  assert.deepEqual(soundstage.calls.createGroup, [["default", "Boss"]]);
+
+  await app._onEditUnlock();
+  assert.equal(app._editUnlocked, false);
+  assert.equal(app._selectedButtonId, null);
+});
+
 test("_prepareContext exposes library assets and soundboard buttons with playing state", async () => {
   globalThis.game.user = { id: "gm1", isGM: true };
   const app = new ConsoleUI({

@@ -116,6 +116,64 @@ test("handleImpulse validates attested sender permission and rejects stale stopE
   assert.equal(voices[0].sound.src, "sounds/hit.ogg");
 });
 
+test("GM preview plays a private voice without impulse and keeps only one preview voice", async () => {
+  const { engine, sfx, impulses } = setup();
+  globalThis.game.user = { id: "gm1", isGM: true };
+  let changes = 0;
+  sfx.onChange = () => changes++;
+
+  const first = await sfx.previewAsset("a1");
+  assert.equal(first.success, true);
+  assert.equal(engine.getActiveVoices().length, 1);
+  assert.equal(impulses.length, 0, "preview must not broadcast");
+  assert.equal(sfx.getActiveVoices()[0].origin, "preview");
+  assert.equal(engine.getActiveVoices()[0].origin, "preview");
+
+  const second = await sfx.previewButton("b1");
+  assert.equal(second.success, true);
+  assert.equal(engine.getActiveVoices().length, 1, "previous preview voice must be replaced");
+  assert.equal(sfx.getActiveVoices()[0].origin, "preview");
+  assert.equal(impulses.length, 0);
+  assert.ok(changes >= 1);
+
+  // Preview does not consume or change collective stop state.
+  globalThis.game.user = { id: "player1", isGM: false };
+  const denied = await sfx.previewAsset("a1");
+  assert.equal(denied.success, false);
+  assert.equal(denied.error, "Permission denied");
+});
+
+test("stopButton stops collective instances locally, broadcasts sfxStop and rejects unauthorized", async () => {
+  const { engine, sfx, impulses } = setup();
+  globalThis.game.user = { id: "gm1", isGM: true };
+  await sfx.triggerButton("b1");
+  await sfx.triggerButton("b1");
+  assert.equal(sfx.getCollectiveVoices?.().length ?? sfx.getActiveVoices().length, 2);
+  impulses.length = 0;
+
+  const stopped = await sfx.stopButton("b1");
+  assert.equal(stopped.success, true);
+  assert.equal(stopped.stopped, 2);
+  assert.equal(engine.getActiveVoices().length, 0);
+  assert.equal(impulses.length, 1);
+  assert.equal(impulses[0].type, "sfxStop");
+  assert.equal(impulses[0].buttonId, "b1");
+
+  // Receiving a collective stop only stops matching local voices.
+  const remote = setup({ can: () => true });
+  globalThis.game.user = { id: "player1", isGM: false };
+  const voice = await remote.engine.createVoice({ assetId: "a1", locator: "sounds/hit.ogg", origin: "collective", channel: "sfx" });
+  remote.sfx._activeVoices.set(voice.instanceId, { buttonId: "b1", assetId: "a1", generation: voice.generation, origin: "collective" });
+  await remote.engine.play(voice.instanceId);
+  await remote.sfx.handleImpulse({ type: "sfxStop", buttonId: "b1", stopEpoch: 0 }, "gm1");
+  assert.equal(remote.engine.getActiveVoices().length, 0);
+  assert.equal(remote.impulses.length, 0, "receiver must not rebroadcast stop");
+
+  const denied = await setup({ can: () => false }).sfx.stopButton("b1");
+  assert.equal(denied.success, false);
+  assert.equal(denied.error, "Permission denied");
+});
+
 test("stopAll stops every active SFX and notifies change", async () => {
   const { engine, sfx } = setup();
   let changes = 0;

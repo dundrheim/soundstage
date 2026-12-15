@@ -37,7 +37,8 @@ const GRID_COLUMNS = [2, 3, 4, 5];
 const TILE_SIZES = ['sm', 'md', 'lg'];
 const SFX_GLYPHS = [
   'fa-bolt', 'fa-burst', 'fa-volume-high', 'fa-drum',
-  'fa-wave-square', 'fa-fire', 'fa-wind', 'fa-crosshairs', 'fa-diamond'
+  'fa-wave-square', 'fa-fire', 'fa-wind', 'fa-crosshairs', 'fa-diamond',
+  'fa-star', 'fa-bell', 'fa-skull', 'fa-explosion', 'fa-music'
 ];
 
 /** Decorative per-button glyph; presentation only (no functional meaning). */
@@ -79,6 +80,17 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       sfxTrigger: function (event, target) { return this._onSfxTrigger(event, target.dataset.buttonId); },
       sfxStop: function (event, target) { return this._onSfxStop(event, target.dataset.buttonId); },
       sfxAdd: function (event, target) { return this._onSfxAdd(event, target.dataset.assetId); },
+      sfxSelect: function (event, target) { return this._onSfxSelect(event, target.dataset.buttonId); },
+      sfxFavorite: function (event, target) { return this._onSfxFavorite(event, target.dataset.buttonId); },
+      sfxPreview: function (event, target) { return this._onSfxPreview(event, target); },
+      sfxSave: function (event) { return this._onSfxSave(event); },
+      sfxDelete: function (event, target) { return this._onSfxDelete(event, target.dataset.buttonId); },
+      sfxMove: function (event, target) { return this._onSfxMove(event, target.dataset.buttonId, target.dataset.direction); },
+      sfxFavoriteFilter: function (event) { return this._onSfxFavoriteFilter(event); },
+      groupCreate: function (event) { return this._onGroupCreate(event); },
+      assetFavorite: function (event, target) { return this._onAssetFavorite(event, target.dataset.assetId); },
+      assetFavoritesFilter: function (event) { return this._onAssetFavoritesFilter(event); },
+      assetDelete: function (event, target) { return this._onAssetDelete(event, target.dataset.assetId); },
       libraryToggle: function (event) { return this._onLibraryToggle(event); },
       monitorsToggle: function (event) { return this._onMonitorsToggle(event); },
       globalMute: function (event) { return this._onGlobalMute(event); },
@@ -100,6 +112,14 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     this._monitorsCollapsed = false;
     this._gridColumns = 4;
     this._tileSize = 'md';
+    this._selectedButtonId = null;
+    this._buttonSearch = '';
+    this._buttonGroupFilter = '';
+    this._buttonFavoritesOnly = false;
+    this._assetFavoritesOnly = false;
+    this._assetTagFilter = '';
+    this._draggingButtonId = null;
+    this._dropTarget = null;
     this._unsubscribe = null;
     this._mixerChannelStates = new Map();
     this._mixerDragChannel = null;
@@ -268,6 +288,15 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     }
   }
 
+  /** Structural SFX editing is only available to a GM after explicit Live edit unlock. */
+  _canEdit() {
+    return Boolean(game.user?.isGM && this._editUnlocked);
+  }
+
+  _currentBoardId() {
+    return this._currentSession()?.boardState?.activeBoardId ?? 'default';
+  }
+
   _localize(key) {
     return game.i18n?.localize?.(key) ?? key;
   }
@@ -346,10 +375,12 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
 
     const activeSoundscapeId = sessionState?.activeSoundscapeId ?? null;
 
-    // Minimal library + soundboard projections (RF01: import -> soundboard -> trigger/stop).
+    // Library + soundboard projections (SFX Soundboard: personalization, filters, inspector).
     const library = this.soundstage.library;
     const boardId = sessionState?.boardState?.activeBoardId ?? "default";
-    const activeVoices = this.soundstage.sfxManager?.getActiveVoices?.() ?? [];
+    const allActiveVoices = this.soundstage.sfxManager?.getActiveVoices?.() ?? [];
+    const activeVoices = allActiveVoices.filter((voice) => voice.origin !== 'preview');
+    const previewVoices = allActiveVoices.filter((voice) => voice.origin === 'preview');
     const activeByButton = new Map();
     for (const voice of activeVoices) {
       if (!voice.buttonId) continue;
@@ -357,19 +388,129 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       list.push(voice.instanceId);
       activeByButton.set(voice.buttonId, list);
     }
-    const libraryAssets = (library?.getAssets?.({ query: this._searchQuery }) ?? []).map((asset) => ({
+
+    const assetFavorites = new Set(library?.getFavorites?.() ?? []);
+    const buttonFavorites = new Set(library?.getButtonFavorites?.() ?? []);
+    const libraryTagOptions = (library?.getAllTags?.() ?? []).map((tag) => ({
+      id: tag,
+      name: tag,
+      selected: tag === this._assetTagFilter
+    }));
+    const libraryAssets = (library?.getAssets?.({
+      query: this._searchQuery,
+      tags: this._assetTagFilter ? [this._assetTagFilter] : undefined,
+      favoritesOnly: this._assetFavoritesOnly
+    }) ?? []).map((asset) => ({
       id: asset.id,
       name: asset.name,
       category: asset.categories?.[0] ?? "",
-      tags: asset.tags ?? []
+      tags: asset.tags ?? [],
+      tagsText: (asset.tags ?? []).join(', '),
+      favorite: assetFavorites.has(asset.id),
+      referenceCount: library?.getAssetReferences?.(asset.id)?.length ?? 0
     }));
-    const sfxButtons = (library?.getButtonsForBoard?.(boardId) ?? []).map((button) => ({
-      id: button.id,
-      label: button.label,
-      glyph: glyphFor(button.id),
-      playing: activeByButton.has(button.id),
-      instances: activeByButton.get(button.id)?.length ?? 0
+
+    const board = library?.getSoundboard?.(boardId) ?? null;
+    const boardOrder = Array.isArray(board?.buttonIds) ? board.buttonIds : [];
+    const buttonGroups = (library?.getGroupsForBoard?.(boardId) ?? []).map((group) => ({
+      id: group.id,
+      name: group.name,
+      selected: group.id === this._buttonGroupFilter
     }));
+    const buttonGroupOptions = [
+      { id: '', name: this._localize('SOUNDSTAGE.AllGroups'), selected: !this._buttonGroupFilter },
+      { id: '__none__', name: this._localize('SOUNDSTAGE.NoGroup'), selected: this._buttonGroupFilter === '__none__' },
+      ...buttonGroups.map((group) => ({ id: group.id, name: group.name, selected: group.id === this._buttonGroupFilter }))
+    ];
+    const allButtons = library?.getButtonsForBoard?.(boardId) ?? [];
+    const buttonSearch = this._buttonSearch.trim().toLowerCase();
+    const filteredButtons = allButtons.filter((button) => {
+      if (this._buttonGroupFilter) {
+        if (this._buttonGroupFilter === '__none__') {
+          if (button.groupId) return false;
+        } else if (button.groupId !== this._buttonGroupFilter) {
+          return false;
+        }
+      }
+      if (this._buttonFavoritesOnly && !buttonFavorites.has(button.id)) return false;
+      if (buttonSearch) {
+        const asset = library?.getAsset?.(button.assetId);
+        const haystack = [button.label, asset?.name, ...(asset?.tags ?? [])].filter(Boolean).join(' ').toLowerCase();
+        if (!haystack.includes(buttonSearch)) return false;
+      }
+      return true;
+    });
+    const previewAssetIds = new Set(previewVoices.map((voice) => voice.assetId).filter(Boolean));
+    const sfxButtons = filteredButtons.map((button) => {
+      const presentation = button.presentation && typeof button.presentation === 'object' ? button.presentation : {};
+      const asset = library?.getAsset?.(button.assetId);
+      const color = /^#[0-9a-f]{6}$/i.test(presentation.color ?? '') ? presentation.color : '';
+      const instances = activeByButton.get(button.id)?.length ?? 0;
+      const orderIndex = boardOrder.indexOf(button.id);
+      return {
+        id: button.id,
+        label: button.label,
+        assetId: button.assetId,
+        assetName: asset?.name ?? '',
+        tagsText: (asset?.tags ?? []).join(', '),
+        glyph: presentation.icon || glyphFor(button.id),
+        icon: presentation.icon ?? '',
+        image: presentation.image ?? '',
+        color,
+        accent: color || 'var(--ss-sfx)',
+        favorite: buttonFavorites.has(button.id),
+        groupId: button.groupId ?? '',
+        groupName: buttonGroups.find((group) => group.id === (button.groupId ?? ''))?.name ?? '',
+        playing: instances > 0,
+        instances,
+        multiple: instances > 1,
+        selected: button.id === this._selectedButtonId,
+        previewing: Boolean(asset && previewAssetIds.has(asset.id)),
+        canMoveUp: orderIndex > 0,
+        canMoveDown: orderIndex >= 0 && orderIndex < boardOrder.length - 1
+      };
+    });
+
+    const selectedRaw = this._selectedButtonId ? (library?.getButton?.(this._selectedButtonId) ?? null) : null;
+    if (this._selectedButtonId && !selectedRaw) this._selectedButtonId = null;
+    const selectedAsset = selectedRaw ? library?.getAsset?.(selectedRaw.assetId) : null;
+    const selectedPresentation = selectedRaw?.presentation && typeof selectedRaw.presentation === 'object'
+      ? selectedRaw.presentation
+      : {};
+    const selectedOrderIndex = selectedRaw ? boardOrder.indexOf(selectedRaw.id) : -1;
+    const selectedButton = selectedRaw ? {
+      id: selectedRaw.id,
+      label: selectedRaw.label,
+      assetId: selectedRaw.assetId,
+      assetName: selectedAsset?.name ?? '',
+      icon: selectedPresentation.icon ?? '',
+      image: selectedPresentation.image ?? '',
+      color: /^#[0-9a-f]{6}$/i.test(selectedPresentation.color ?? '') ? selectedPresentation.color : '#f5b544',
+      groupId: selectedRaw.groupId ?? '',
+      tagsText: (selectedAsset?.tags ?? []).join(', '),
+      favorite: buttonFavorites.has(selectedRaw.id),
+      isPreviewActive: Boolean(selectedAsset && previewAssetIds.has(selectedAsset.id)),
+      canMoveUp: selectedOrderIndex > 0,
+      canMoveDown: selectedOrderIndex >= 0 && selectedOrderIndex < boardOrder.length - 1
+    } : null;
+    const showGridEdit = this._canEdit();
+    const showInspector = Boolean(this._canEdit() && selectedButton);
+    const iconOptions = [
+      { id: '', label: this._localize('SOUNDSTAGE.IconDefault'), selected: !selectedButton?.icon },
+      ...SFX_GLYPHS.map((icon) => ({
+        id: icon,
+        label: icon.replace(/^fa-/, ''),
+        selected: selectedButton?.icon === icon
+      }))
+    ];
+    const inspectorGroupOptions = [
+      { id: '', name: this._localize('SOUNDSTAGE.NoGroup'), selected: !selectedButton?.groupId },
+      ...buttonGroups.map((group) => ({
+        id: group.id,
+        name: group.name,
+        selected: selectedButton?.groupId === group.id
+      }))
+    ];
 
     const mode = sessionState?.mode ?? 'soundstage';
     const isNative = mode === 'native';
@@ -442,7 +583,21 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       masterMuted: mixerChannels.find((channel) => channel.id === 'master')?.muted ?? false,
       boardId,
       libraryAssets,
+      libraryTagOptions,
+      libraryTagsEmpty: libraryTagOptions.length === 0,
+      assetFavoritesOnly: this._assetFavoritesOnly,
+      assetTagFilter: this._assetTagFilter,
       sfxButtons,
+      hasAnyButtons: allButtons.length > 0,
+      buttonSearch: this._buttonSearch,
+      buttonGroups,
+      buttonGroupOptions,
+      buttonGroupFilter: this._buttonGroupFilter,
+      buttonFavoritesOnly: this._buttonFavoritesOnly,
+      selectedButton,
+      showInspector,
+      iconOptions,
+      inspectorGroupOptions,
       activeVoicesLabel,
       statusText,
       searchQuery: this._searchQuery,
@@ -458,7 +613,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         { id: 'md', label: this._localize('SOUNDSTAGE.TileMedium'), selected: this._tileSize === 'md' },
         { id: 'lg', label: this._localize('SOUNDSTAGE.TileLarge'), selected: this._tileSize === 'lg' }
       ],
-      showGridEdit: Boolean(game.user?.isGM && this._editUnlocked),
+      showGridEdit,
       editUnlocked: this._editUnlocked,
       userIsGM: Boolean(game.user?.isGM),
       sessionSignature: this._sessionUiSignature(sessionState)
@@ -523,6 +678,100 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         if (this.rendered) this.render();
       });
     });
+
+    this.element.querySelectorAll('[data-ss-button-search]').forEach((input) => {
+      input.addEventListener('change', () => {
+        this._buttonSearch = input.value ?? '';
+        if (this.rendered) this.render();
+      });
+    });
+
+    this.element.querySelectorAll('[data-ss-tag-filter]').forEach((select) => {
+      select.addEventListener('change', () => {
+        this._assetTagFilter = select.value ?? '';
+        if (this.rendered) this.render();
+      });
+    });
+
+    this.element.querySelectorAll('[data-ss-group-filter]').forEach((select) => {
+      select.addEventListener('change', () => {
+        this._buttonGroupFilter = select.value ?? '';
+        if (this.rendered) this.render();
+      });
+    });
+
+    this._bindDragAndDrop();
+  }
+
+  _bindDragAndDrop() {
+    if (!this.element || !this._canEdit()) return;
+    const items = this.element.querySelectorAll('.ss-sfx-item[draggable="true"]');
+    items.forEach((item) => {
+      const buttonId = item.dataset.buttonId;
+      item.addEventListener('dragstart', (event) => {
+        if (!this._canEdit()) {
+          event.preventDefault();
+          return;
+        }
+        this._draggingButtonId = buttonId;
+        item.classList.add('dragging');
+        event.dataTransfer?.setData('text/plain', buttonId);
+        if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+      });
+      item.addEventListener('dragend', () => {
+        this._draggingButtonId = null;
+        this._dropTarget = null;
+        item.classList.remove('dragging');
+        this._clearDropMarkers();
+      });
+      item.addEventListener('dragover', (event) => {
+        if (!this._draggingButtonId || this._draggingButtonId === buttonId) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+        const rect = item.getBoundingClientRect();
+        const after = event.clientX > rect.left + rect.width / 2;
+        this._dropTarget = { buttonId, after };
+        this._clearDropMarkers();
+        item.classList.add(after ? 'drop-after' : 'drop-before');
+      });
+      item.addEventListener('dragleave', () => {
+        if (this._dropTarget?.buttonId === buttonId) this._dropTarget = null;
+        item.classList.remove('drop-before', 'drop-after');
+      });
+      item.addEventListener('drop', async (event) => {
+        event.preventDefault();
+        const dragged = this._draggingButtonId;
+        const targetId = buttonId;
+        const after = this._dropTarget?.after ?? false;
+        this._draggingButtonId = null;
+        this._dropTarget = null;
+        this._clearDropMarkers();
+        if (!dragged || dragged === targetId) return;
+        await this._reorderDroppedButton(dragged, targetId, after);
+      });
+    });
+  }
+
+  _clearDropMarkers() {
+    this.element?.querySelectorAll('.ss-sfx-item.drop-before, .ss-sfx-item.drop-after')
+      .forEach((el) => el.classList.remove('drop-before', 'drop-after'));
+  }
+
+  async _reorderDroppedButton(draggedId, targetId, after) {
+    if (!this._canEdit()) return;
+    const boardId = this._currentBoardId();
+    const board = this.soundstage.library?.getSoundboard?.(boardId);
+    const order = [...(board?.buttonIds ?? [])];
+    const from = order.indexOf(draggedId);
+    if (from < 0) return;
+    order.splice(from, 1);
+    let targetIndex = order.indexOf(targetId);
+    if (targetIndex < 0) return;
+    if (after) targetIndex += 1;
+    order.splice(targetIndex, 0, draggedId);
+    const result = await this.soundstage.importManager.reorderButtons(boardId, order);
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+    if (this.rendered) this.render();
   }
 
   _currentSession() {
@@ -594,9 +843,138 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   async _onSfxStop(event, buttonId) {
-    const voices = (this.soundstage.sfxManager?.getActiveVoices?.() ?? []).filter((v) => v.buttonId === buttonId);
-    for (const voice of voices) {
-      await this.soundstage.sfxManager.stopInstance(voice.instanceId);
+    const sfx = this.soundstage.sfxManager;
+    if (typeof sfx?.stopButton === 'function') {
+      const result = await sfx.stopButton(buttonId);
+      if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SfxFailed', result?.error ?? '');
+    } else {
+      const voices = (sfx?.getActiveVoices?.() ?? []).filter((v) => v.buttonId === buttonId);
+      for (const voice of voices) {
+        await sfx.stopInstance(voice.instanceId);
+      }
+    }
+    if (this.rendered) this.render();
+  }
+
+  async _onSfxSelect(event, buttonId) {
+    if (!this._canEdit() || !buttonId) return;
+    this._selectedButtonId = this._selectedButtonId === buttonId ? null : buttonId;
+    if (this.rendered) this.render();
+  }
+
+  async _onSfxFavorite(event, buttonId) {
+    if (!buttonId || !this.soundstage.library?.toggleButtonFavorite) return;
+    try {
+      await this.soundstage.library.toggleButtonFavorite(buttonId);
+    } catch (error) {
+      this._notify('warn', 'SOUNDSTAGE.SaveFailed', error.message);
+    }
+    if (this.rendered) this.render();
+  }
+
+  async _onSfxPreview(event, target) {
+    if (!game.user?.isGM) return;
+    const buttonId = target?.dataset?.buttonId ?? null;
+    const assetId = target?.dataset?.assetId ?? null;
+    try {
+      const result = buttonId
+        ? await this.soundstage.sfxManager.previewButton(buttonId)
+        : await this.soundstage.sfxManager.previewAsset(assetId);
+      if (!result?.success) this._notify('warn', 'SOUNDSTAGE.PreviewFailed', result?.error ?? '');
+    } catch (error) {
+      this._notify('error', 'SOUNDSTAGE.PreviewFailed', error.message);
+    }
+    if (this.rendered) this.render();
+  }
+
+  async _onSfxSave() {
+    if (!this._canEdit()) return { success: false, error: 'Permission denied' };
+    const buttonId = this._selectedButtonId;
+    if (!buttonId || !this.element) return { success: false, error: 'No button selected' };
+    const selected = this.soundstage.library?.getButton?.(buttonId);
+    if (!selected) return { success: false, error: 'Button not found' };
+    const read = (selector) => this.element.querySelector(selector)?.value ?? '';
+    const label = read('[data-ss-inspector-label]');
+    const icon = read('[data-ss-inspector-icon]');
+    const image = read('[data-ss-inspector-image]');
+    const color = read('[data-ss-inspector-color]');
+    const groupId = read('[data-ss-inspector-group]') || null;
+    const tags = read('[data-ss-inspector-tags]').split(',').map((tag) => tag.trim()).filter(Boolean);
+
+    const result = await this.soundstage.importManager.updateButton(buttonId, {
+      label,
+      groupId,
+      presentation: { icon: icon || null, image: image || null, color: color || null }
+    });
+    if (!result?.success) {
+      this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+      return result ?? { success: false };
+    }
+    if (selected.assetId && this.soundstage.importManager.updateAsset) {
+      const assetResult = await this.soundstage.importManager.updateAsset(selected.assetId, { tags });
+      if (!assetResult?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', assetResult?.error ?? '');
+    }
+    this._notify('info', 'SOUNDSTAGE.ButtonSaved');
+    if (this.rendered) this.render();
+    return result;
+  }
+
+  async _onSfxDelete(event, buttonId) {
+    if (!this._canEdit() || !buttonId) return;
+    const result = await this.soundstage.importManager.removeButton(buttonId);
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.DeleteFailed', result?.error ?? '');
+    else this._notify('info', 'SOUNDSTAGE.ButtonDeleted');
+    if (buttonId === this._selectedButtonId) this._selectedButtonId = null;
+    if (this.rendered) this.render();
+  }
+
+  async _onSfxMove(event, buttonId, direction) {
+    if (!this._canEdit() || !buttonId || !['up', 'down'].includes(direction)) return;
+    const result = await this.soundstage.importManager.moveButton(buttonId, direction, this._currentBoardId());
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+    if (this.rendered) this.render();
+  }
+
+  async _onSfxFavoriteFilter() {
+    this._buttonFavoritesOnly = !this._buttonFavoritesOnly;
+    if (this.rendered) this.render();
+  }
+
+  async _onGroupCreate() {
+    if (!this._canEdit() || !this.element) return;
+    const input = this.element.querySelector('[data-ss-group-name]');
+    const name = input?.value ?? '';
+    const result = await this.soundstage.importManager.createGroup(this._currentBoardId(), name);
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+    else this._notify('info', 'SOUNDSTAGE.GroupCreated', result.group?.name ?? name);
+    if (this.rendered) this.render();
+  }
+
+  async _onAssetFavorite(event, assetId) {
+    if (!assetId || !this.soundstage.library?.toggleFavorite) return;
+    try {
+      await this.soundstage.library.toggleFavorite(assetId);
+    } catch (error) {
+      this._notify('warn', 'SOUNDSTAGE.SaveFailed', error.message);
+    }
+    if (this.rendered) this.render();
+  }
+
+  async _onAssetFavoritesFilter() {
+    this._assetFavoritesOnly = !this._assetFavoritesOnly;
+    if (this.rendered) this.render();
+  }
+
+  async _onAssetDelete(event, assetId) {
+    if (!this._canEdit() || !assetId) return;
+    const result = await this.soundstage.importManager.removeAsset(assetId);
+    if (!result?.success) {
+      const details = result?.references?.length
+        ? `${result.error}: ${this.soundstage.library?.getAssetReferenceLabels?.(assetId)?.join(', ') ?? result.references.join(', ')}`
+        : result?.error ?? '';
+      this._notify('warn', 'SOUNDSTAGE.DeleteFailed', details);
+    } else {
+      this._notify('info', 'SOUNDSTAGE.AssetRemoved');
     }
     if (this.rendered) this.render();
   }
@@ -750,6 +1128,14 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   async _onEditUnlock() {
     if (!game.user?.isGM) return;
     this._editUnlocked = !this._editUnlocked;
+    if (!this._editUnlocked) {
+      this._selectedButtonId = null;
+      this._draggingButtonId = null;
+      this._dropTarget = null;
+      this._buttonSearch = '';
+      this._buttonGroupFilter = '';
+      this._buttonFavoritesOnly = false;
+    }
     if (this.rendered) this.render();
   }
 
