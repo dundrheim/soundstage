@@ -13,7 +13,7 @@ const CONSOLE_TEMPLATE = `modules/${MODULE_ID}/templates/console.hbs`;
 
 const TABS = [
   { id: 'sfx', label: 'SOUNDSTAGE.TabSfx', icon: 'fa-solid fa-bolt' },
-  { id: 'ambience', label: 'SOUNDSTAGE.TabAmbience', icon: 'fa-solid fa-cloud' },
+  { id: 'ambience', label: 'SOUNDSTAGE.TabAmbience', icon: 'fa-solid fa-water' },
   { id: 'music', label: 'SOUNDSTAGE.TabMusic', icon: 'fa-solid fa-music' }
 ];
 
@@ -25,6 +25,21 @@ const MIXER_CHANNELS = [
 ];
 
 const DEFAULT_MIX = { master: 1, sfx: 1, ambience: 1, music: 1, mute: false };
+
+const GRID_COLUMNS = [2, 3, 4, 5];
+const TILE_SIZES = ['sm', 'md', 'lg'];
+const SFX_GLYPHS = [
+  'fa-bolt', 'fa-burst', 'fa-volume-high', 'fa-drum',
+  'fa-wave-square', 'fa-fire', 'fa-wind', 'fa-crosshairs', 'fa-diamond'
+];
+
+/** Decorative per-button glyph; presentation only (no functional meaning). */
+function glyphFor(id) {
+  const source = String(id ?? '');
+  let hash = 0;
+  for (let i = 0; i < source.length; i++) hash = (hash * 31 + source.charCodeAt(i)) >>> 0;
+  return SFX_GLYPHS[hash % SFX_GLYPHS.length];
+}
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -57,6 +72,9 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       sfxTrigger: function (event, target) { return this._onSfxTrigger(event, target.dataset.buttonId); },
       sfxStop: function (event, target) { return this._onSfxStop(event, target.dataset.buttonId); },
       sfxAdd: function (event, target) { return this._onSfxAdd(event, target.dataset.assetId); },
+      libraryToggle: function (event) { return this._onLibraryToggle(event); },
+      monitorsToggle: function (event) { return this._onMonitorsToggle(event); },
+      globalMute: function (event) { return this._onGlobalMute(event); },
       minimize: function () { return this.minimize(); }
     }
   };
@@ -71,6 +89,10 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     this._activeTab = 'sfx';
     this._editUnlocked = false;
     this._searchQuery = '';
+    this._libraryCollapsed = true;
+    this._monitorsCollapsed = false;
+    this._gridColumns = 4;
+    this._tileSize = 'md';
     this._unsubscribe = null;
   }
 
@@ -88,6 +110,10 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       if (Number.isFinite(layout.consoleY)) this.options.position.top = layout.consoleY;
       if (Number.isFinite(layout.consoleWidth)) this.options.position.width = layout.consoleWidth;
       if (Number.isFinite(layout.consoleHeight)) this.options.position.height = layout.consoleHeight;
+      if (typeof layout.libraryCollapsed === 'boolean') this._libraryCollapsed = layout.libraryCollapsed;
+      if (typeof layout.monitorsCollapsed === 'boolean') this._monitorsCollapsed = layout.monitorsCollapsed;
+      if (GRID_COLUMNS.includes(layout.gridColumns)) this._gridColumns = layout.gridColumns;
+      if (TILE_SIZES.includes(layout.tileSize)) this._tileSize = layout.tileSize;
     }
 
     this._unsubscribe = this.soundstage.sessionCoordinator.subscribeToPortraits(
@@ -103,6 +129,22 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
 
   _localize(key) {
     return game.i18n?.localize?.(key) ?? key;
+  }
+
+  _format(key, data = {}) {
+    const i18n = game.i18n;
+    if (typeof i18n?.format === 'function') {
+      try {
+        return i18n.format(key, data);
+      } catch (error) {
+        // fall through to manual substitution
+      }
+    }
+    let text = this._localize(key);
+    for (const [name, value] of Object.entries(data)) {
+      text = text.replaceAll(`{${name}}`, String(value));
+    }
+    return text;
   }
 
   get activeTab() {
@@ -124,7 +166,14 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       return;
     }
     const rect = this.element?.getBoundingClientRect?.();
-    const update = { ...layout, activeTab: this._activeTab };
+    const update = {
+      ...layout,
+      activeTab: this._activeTab,
+      libraryCollapsed: this._libraryCollapsed,
+      monitorsCollapsed: this._monitorsCollapsed,
+      gridColumns: this._gridColumns,
+      tileSize: this._tileSize
+    };
     if (rect) {
       update.consoleX = rect.left;
       update.consoleY = rect.top;
@@ -176,9 +225,59 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     const sfxButtons = (library?.getButtonsForBoard?.(boardId) ?? []).map((button) => ({
       id: button.id,
       label: button.label,
+      glyph: glyphFor(button.id),
       playing: activeByButton.has(button.id),
       instances: activeByButton.get(button.id)?.length ?? 0
     }));
+
+    const mode = sessionState?.mode ?? 'soundstage';
+    const isNative = mode === 'native';
+    const suspended = Boolean(sessionState?.suspended);
+    const musicOverride = Boolean(sessionState?.musicOverride);
+    const activeVoicesLabel = activeVoices.length
+      ? this._format('SOUNDSTAGE.ActiveVoices', { count: activeVoices.length })
+      : '';
+    const statusKey = isNative
+      ? 'SOUNDSTAGE.StatusNative'
+      : suspended
+        ? 'SOUNDSTAGE.StatusSuspended'
+        : 'SOUNDSTAGE.StatusReady';
+    const statusBase = this._localize(statusKey);
+    const statusText = activeVoicesLabel ? `${statusBase} · ${activeVoicesLabel}` : statusBase;
+
+    const tabLabels = {
+      sfx: this._localize('SOUNDSTAGE.TabSfx'),
+      ambience: this._localize('SOUNDSTAGE.TabAmbience'),
+      music: this._localize('SOUNDSTAGE.TabMusic')
+    };
+    const monitors = [];
+    if (this._activeTab !== 'sfx') {
+      monitors.push({
+        id: 'sfx',
+        label: tabLabels.sfx,
+        icon: 'fa-solid fa-bolt',
+        hint: this._localize('SOUNDSTAGE.MonitorIdle'),
+        items: sfxButtons.filter((button) => button.playing).map((button) => ({ id: button.id, label: button.label }))
+      });
+    }
+    if (this._activeTab !== 'ambience') {
+      monitors.push({
+        id: 'ambience',
+        label: tabLabels.ambience,
+        icon: 'fa-solid fa-water',
+        hint: this._localize('SOUNDSTAGE.AmbienceEmpty'),
+        items: []
+      });
+    }
+    if (this._activeTab !== 'music') {
+      monitors.push({
+        id: 'music',
+        label: tabLabels.music,
+        icon: 'fa-solid fa-music',
+        hint: this._localize('SOUNDSTAGE.MusicEmpty'),
+        items: []
+      });
+    }
 
     return {
       tabs: TABS.map((tab) => ({ ...tab, label: this._localize(tab.label), active: tab.id === this._activeTab })),
@@ -186,10 +285,11 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       activeSfx: this._activeTab === 'sfx',
       activeAmbience: this._activeTab === 'ambience',
       activeMusic: this._activeTab === 'music',
-      mode: sessionState?.mode ?? 'soundstage',
-      isNative: (sessionState?.mode ?? 'soundstage') === 'native',
-      suspended: Boolean(sessionState?.suspended),
-      musicOverride: Boolean(sessionState?.musicOverride),
+      mode,
+      isNative,
+      suspended,
+      musicOverride,
+      showAutoState: !isNative && !suspended && !musicOverride,
       activeSoundscapeId,
       soundscapes: Object.values(catalog.soundscapes ?? {}).map((soundscape) => ({
         id: soundscape.id,
@@ -198,14 +298,26 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       })),
       gmMixer,
       mixerChannels,
+      masterMuted: mixerChannels.find((channel) => channel.id === 'master')?.muted ?? false,
       boardId,
       libraryAssets,
       sfxButtons,
+      activeVoicesLabel,
+      statusText,
       searchQuery: this._searchQuery,
-      monitors: [
-        { id: 'ambience', label: 'Ambience' },
-        { id: 'music', label: 'Music' }
+      monitors,
+      // Auto-open an empty library so the import action stays discoverable.
+      libraryCollapsed: this._libraryCollapsed && libraryAssets.length > 0,
+      monitorsCollapsed: this._monitorsCollapsed,
+      gridColumns: this._gridColumns,
+      tileSize: this._tileSize,
+      columnOptions: GRID_COLUMNS.map((value) => ({ value, selected: value === this._gridColumns })),
+      tileOptions: [
+        { id: 'sm', label: this._localize('SOUNDSTAGE.TileSmall'), selected: this._tileSize === 'sm' },
+        { id: 'md', label: this._localize('SOUNDSTAGE.TileMedium'), selected: this._tileSize === 'md' },
+        { id: 'lg', label: this._localize('SOUNDSTAGE.TileLarge'), selected: this._tileSize === 'lg' }
       ],
+      showGridEdit: Boolean(game.user?.isGM && this._editUnlocked),
       editUnlocked: this._editUnlocked,
       userIsGM: Boolean(game.user?.isGM)
     };
@@ -221,7 +333,12 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
 
     this.element.querySelectorAll('[data-action="mixerChange"]').forEach((input) => {
       input.addEventListener('input', (event) => {
-        this._onMixerChange(event, input.dataset.channel, Number.parseFloat(input.value));
+        const value = Number.parseFloat(input.value);
+        const percent = Math.round((Number.isFinite(value) ? value : 1) * 100);
+        input.style.setProperty('--ss-fill', `${percent}%`);
+        const output = input.closest('.ss-channel-row')?.querySelector('.ss-mixer-value');
+        if (output) output.textContent = `${percent}%`;
+        this._onMixerChange(event, input.dataset.channel, value);
       });
     });
 
@@ -246,6 +363,25 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     this.element.querySelectorAll('[data-action="librarySearch"]').forEach((input) => {
       input.addEventListener('change', () => {
         this._searchQuery = input.value ?? '';
+        if (this.rendered) this.render();
+      });
+    });
+
+    this.element.querySelectorAll('[data-ss-grid-columns]').forEach((select) => {
+      select.addEventListener('change', () => {
+        const columns = Number.parseInt(select.value, 10);
+        if (!GRID_COLUMNS.includes(columns)) return;
+        this._gridColumns = columns;
+        this._saveLayout();
+        if (this.rendered) this.render();
+      });
+    });
+
+    this.element.querySelectorAll('[data-ss-grid-tile]').forEach((select) => {
+      select.addEventListener('change', () => {
+        if (!TILE_SIZES.includes(select.value)) return;
+        this._tileSize = select.value;
+        this._saveLayout();
         if (this.rendered) this.render();
       });
     });
@@ -380,6 +516,22 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!game.user?.isGM) return;
     this._editUnlocked = !this._editUnlocked;
     if (this.rendered) this.render();
+  }
+
+  async _onLibraryToggle() {
+    this._libraryCollapsed = !this._libraryCollapsed;
+    this._saveLayout();
+    if (this.rendered) this.render();
+  }
+
+  async _onMonitorsToggle() {
+    this._monitorsCollapsed = !this._monitorsCollapsed;
+    this._saveLayout();
+    if (this.rendered) this.render();
+  }
+
+  async _onGlobalMute(event) {
+    return this._onMuteToggle(event, 'master');
   }
 
   async _onPlayMusic() {

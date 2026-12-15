@@ -3,164 +3,225 @@
      the single .soundstage-console child below is the layout wrapper. --}}
 <section class="ss-part-root">
   <div class="soundstage soundstage-console">
-    <header class="ss-header">
-      <div class="ss-header-left">
-        <h1 class="ss-title">Soundstage</h1>
-        <div class="ss-mode-toggle" role="group" aria-label="Audio mode">
-          <button type="button" class="ss-mode-btn {{#unless isNative}}active{{/unless}}" data-action="modeToggle" data-mode="soundstage">Soundstage</button>
-          <button type="button" class="ss-mode-btn {{#if isNative}}active{{/if}}" data-action="modeToggle" data-mode="native">Native</button>
+    <div class="ss-shell">
+      <header class="ss-brandbar">
+        <div class="ss-brand">
+          <span class="ss-logo" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
+          <div class="ss-brand-text">
+            <h1 class="ss-title">Soundstage</h1>
+            <small class="ss-subtitle">{{localize "SOUNDSTAGE.Subtitle"}}</small>
+          </div>
         </div>
-      </div>
-      <div class="ss-status-indicators">
-        {{#if suspended}}
-        <span class="ss-status-badge suspended"><i class="fa-solid fa-pause-circle"></i> Suspended</span>
-        {{/if}}
-        {{#if musicOverride}}
-        <span class="ss-status-badge override"><i class="fa-solid fa-music"></i> Music Override</span>
-        {{/if}}
-        {{#if isNative}}
-        <span class="ss-status-badge native"><i class="fa-solid fa-headphones"></i> Native</span>
-        {{/if}}
-        {{#if editUnlocked}}
-        <span class="ss-status-badge edit-unlocked">Edit Unlocked</span>
-        {{/if}}
-      </div>
-    </header>
+        <div class="ss-mode-toggle" role="group" aria-label="{{localize "SOUNDSTAGE.AudioMode"}}">
+          <button type="button" class="ss-mode-btn {{#unless isNative}}active{{/unless}}" data-action="modeToggle" data-mode="soundstage" aria-pressed="{{#if isNative}}false{{else}}true{{/if}}">{{localize "SOUNDSTAGE.ModeSoundstage"}}</button>
+          <button type="button" class="ss-mode-btn {{#if isNative}}active{{/if}}" data-action="modeToggle" data-mode="native" aria-pressed="{{#if isNative}}true{{else}}false{{/if}}">{{localize "SOUNDSTAGE.ModeNative"}}</button>
+        </div>
+      </header>
 
-    <div class="ss-global-bar">
-      <label class="ss-soundscape-label" for="ss-soundscape-select">{{localize "SOUNDSTAGE.SoundscapeDirector"}}</label>
-      <div class="ss-soundscape-selector">
-        <select id="ss-soundscape-select" data-action="soundscapeChange" aria-label="{{localize "SOUNDSTAGE.SoundscapeDirector"}}">
+      <section class="ss-panel ss-director">
+        <span class="ss-eyebrow"><i class="fa-solid fa-sliders" aria-hidden="true"></i> {{localize "SOUNDSTAGE.SoundscapeDirector"}}</span>
+        <select id="ss-soundscape-select" class="ss-soundscape-select" data-action="soundscapeChange" aria-label="{{localize "SOUNDSTAGE.SoundscapeDirector"}}">
           <option value="">{{localize "SOUNDSTAGE.SoundscapeNone"}}</option>
           {{#each soundscapes}}
           <option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>
           {{/each}}
         </select>
-      </div>
-      {{#if suspended}}
-      <button type="button" class="ss-btn ss-btn-small" data-action="releaseSuspension">{{localize "SOUNDSTAGE.ReleaseSuspension"}}</button>
-      {{/if}}
-      {{#if musicOverride}}
-      <button type="button" class="ss-btn ss-btn-small" data-action="releaseMusicOverride">{{localize "SOUNDSTAGE.ReleaseMusicOverride"}}</button>
-      {{/if}}
-    </div>
+        <div class="ss-director-state">
+          {{#if isNative}}
+          <span class="ss-status-badge native">{{localize "SOUNDSTAGE.StatusNative"}}</span>
+          {{/if}}
+          {{#if suspended}}
+          <span class="ss-status-badge suspended"><i class="fa-solid fa-circle-pause" aria-hidden="true"></i> {{localize "SOUNDSTAGE.StatusSuspended"}}</span>
+          {{/if}}
+          {{#if musicOverride}}
+          <span class="ss-status-badge override"><i class="fa-solid fa-music" aria-hidden="true"></i> {{localize "SOUNDSTAGE.StatusMusicOverride"}}</span>
+          {{/if}}
+          {{#if editUnlocked}}
+          <span class="ss-status-badge edit-unlocked">{{localize "SOUNDSTAGE.StatusEditUnlocked"}}</span>
+          {{/if}}
+          {{#if suspended}}
+          <button type="button" class="ss-btn ss-btn-small" data-action="releaseSuspension">{{localize "SOUNDSTAGE.ReleaseSuspension"}}</button>
+          {{/if}}
+          {{#if musicOverride}}
+          <button type="button" class="ss-btn ss-btn-small" data-action="releaseMusicOverride">{{localize "SOUNDSTAGE.ReleaseMusicOverride"}}</button>
+          {{/if}}
+          {{#if showAutoState}}
+          <span class="ss-auto-state"><span class="ss-dot" aria-hidden="true"></span> {{localize "SOUNDSTAGE.StatusAuto"}}</span>
+          {{/if}}
+        </div>
+      </section>
 
-    <div class="ss-main">
-      <aside class="ss-library-panel" data-library-panel>
-        <div class="ss-panel-header">
-          <h2>{{localize "SOUNDSTAGE.Library"}}</h2>
-          <input type="search" class="ss-search" placeholder="{{localize "SOUNDSTAGE.Search"}}" value="{{searchQuery}}" data-action="librarySearch" aria-label="{{localize "SOUNDSTAGE.Search"}}">
-        </div>
-        {{#if userIsGM}}
-        <div class="ss-library-import">
-          <label class="ss-btn ss-btn-small ss-import-label">
-            {{localize "SOUNDSTAGE.Import"}}
-            <input type="file" accept="audio/*" multiple data-ss-import hidden>
-          </label>
-        </div>
-        {{/if}}
-        <div class="ss-library-content">
-          <ul class="ss-asset-list" data-asset-list>
-            {{#each libraryAssets}}
-            <li class="ss-asset-row" data-asset-id="{{id}}">
-              <span class="ss-asset-name" title="{{name}}">{{name}}</span>
-              {{#if @root.userIsGM}}
-              <button type="button" class="ss-btn ss-btn-small" data-action="sfxAdd" data-asset-id="{{id}}" title="{{localize "SOUNDSTAGE.AddToSoundboard"}}" aria-label="{{localize "SOUNDSTAGE.AddToSoundboard"}}">+ SFX</button>
-              {{/if}}
-            </li>
-            {{else}}
-            <li class="ss-asset-empty">{{localize "SOUNDSTAGE.LibraryEmpty"}}</li>
+      <div class="ss-body {{#if monitorsCollapsed}}no-monitors{{/if}}">
+        <main class="ss-panel ss-workspace">
+          <nav class="ss-tab-bar" role="tablist" aria-label="{{localize "SOUNDSTAGE.AudioChannels"}}">
+            {{#each tabs}}
+            <button type="button" class="ss-tab-btn {{#if active}}active{{/if}}" role="tab" data-action="tabChange" data-tab="{{id}}" aria-selected="{{#if active}}true{{else}}false{{/if}}" title="{{label}}">
+              <i class="{{icon}}" aria-hidden="true"></i><span>{{label}}</span>
+            </button>
             {{/each}}
-          </ul>
-        </div>
-      </aside>
+          </nav>
 
-      <main class="ss-workspace" data-workspace>
-        <div class="ss-tab-bar" role="tablist">
-          {{#each tabs}}
-          <button type="button" class="ss-tab-btn {{#if active}}active{{/if}}" role="tab" data-action="tabChange" data-tab="{{id}}" aria-selected="{{active}}" title="{{label}}">
-            <i class="{{icon}}"></i><span>{{label}}</span>
-          </button>
+          <div class="ss-tab-panels">
+            <div class="ss-tab-panel" role="tabpanel" data-tab-panel="sfx" {{#unless activeSfx}}hidden{{/unless}}>
+              <div class="ss-workhead">
+                <h2 class="ss-workhead-title sfx"><i class="fa-solid fa-bolt" aria-hidden="true"></i> {{localize "SOUNDSTAGE.Soundboard"}}</h2>
+                {{#if activeVoicesLabel}}<span class="ss-chip">{{activeVoicesLabel}}</span>{{/if}}
+              </div>
+              {{#if showGridEdit}}
+              <div class="ss-edit-bar">
+                <span class="ss-edit-label">{{localize "SOUNDSTAGE.EditGrid"}}</span>
+                <label class="ss-field">
+                  <span>{{localize "SOUNDSTAGE.GridColumns"}}</span>
+                  <select data-ss-grid-columns>
+                    {{#each columnOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{value}}</option>{{/each}}
+                  </select>
+                </label>
+                <label class="ss-field">
+                  <span>{{localize "SOUNDSTAGE.TileSize"}}</span>
+                  <select data-ss-grid-tile>
+                    {{#each tileOptions}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+                  </select>
+                </label>
+              </div>
+              {{/if}}
+              <div class="ss-content">
+                <div class="ss-sfx-grid cols-{{gridColumns}} tile-{{tileSize}}">
+                  {{#each sfxButtons}}
+                  <div class="ss-sfx-item {{#if playing}}playing{{/if}}" data-button-id="{{id}}">
+                    <button type="button" class="ss-sfx-btn {{#if playing}}playing{{/if}}" data-action="sfxTrigger" data-button-id="{{id}}">
+                      <span class="ss-sfx-glyph" aria-hidden="true"><i class="fa-solid {{glyph}}"></i></span>
+                      <span class="ss-sfx-name" title="{{label}}">{{label}}</span>
+                      {{#if playing}}<span class="ss-sfx-state">{{localize "SOUNDSTAGE.Playing"}}</span>{{/if}}
+                    </button>
+                    <button type="button" class="ss-sfx-stop {{#unless playing}}idle{{/unless}}" data-action="sfxStop" data-button-id="{{id}}" title="{{localize "SOUNDSTAGE.Stop"}}" aria-label="{{localize "SOUNDSTAGE.Stop"}}" {{#unless playing}}tabindex="-1" aria-hidden="true"{{/unless}}><i class="fa-solid fa-stop" aria-hidden="true"></i></button>
+                  </div>
+                  {{else}}
+                  <div class="ss-empty">
+                    <i class="fa-solid fa-wave-square ss-empty-icon" aria-hidden="true"></i>
+                    <p class="ss-empty-hint">{{localize "SOUNDSTAGE.NoSfxButtons"}}</p>
+                  </div>
+                  {{/each}}
+                </div>
+              </div>
+            </div>
+            <div class="ss-tab-panel" role="tabpanel" data-tab-panel="ambience" {{#unless activeAmbience}}hidden{{/unless}}>
+              <div class="ss-workhead">
+                <h2 class="ss-workhead-title ambience"><i class="fa-solid fa-water" aria-hidden="true"></i> {{localize "SOUNDSTAGE.TabAmbience"}}</h2>
+              </div>
+              <div class="ss-content">
+                <div class="ss-empty">
+                  <i class="fa-solid fa-water ss-empty-icon" aria-hidden="true"></i>
+                  <p class="ss-empty-hint">{{localize "SOUNDSTAGE.AmbienceEmpty"}}</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="ss-tab-panel" role="tabpanel" data-tab-panel="music" {{#unless activeMusic}}hidden{{/unless}}>
+              <div class="ss-workhead">
+                <h2 class="ss-workhead-title music"><i class="fa-solid fa-music" aria-hidden="true"></i> {{localize "SOUNDSTAGE.TabMusic"}}</h2>
+              </div>
+              <div class="ss-content">
+                <div class="ss-empty">
+                  <i class="fa-solid fa-music ss-empty-icon" aria-hidden="true"></i>
+                  <p class="ss-empty-hint">{{localize "SOUNDSTAGE.MusicEmpty"}}</p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <section class="ss-panel ss-library {{#if libraryCollapsed}}collapsed{{/if}}" data-library-panel>
+            <div class="ss-panel-header">
+              <i class="fa-solid fa-list ss-panel-icon" aria-hidden="true"></i>
+              <h2>{{localize "SOUNDSTAGE.Library"}}</h2>
+              <button type="button" class="ss-icon-btn" data-action="libraryToggle" aria-expanded="{{#if libraryCollapsed}}false{{else}}true{{/if}}" title="{{#if libraryCollapsed}}{{localize "SOUNDSTAGE.ExpandLibrary"}}{{else}}{{localize "SOUNDSTAGE.CollapseLibrary"}}{{/if}}" aria-label="{{#if libraryCollapsed}}{{localize "SOUNDSTAGE.ExpandLibrary"}}{{else}}{{localize "SOUNDSTAGE.CollapseLibrary"}}{{/if}}">
+                <i class="fa-solid {{#if libraryCollapsed}}fa-chevron-up{{else}}fa-chevron-down{{/if}}" aria-hidden="true"></i>
+              </button>
+            </div>
+            <div class="ss-library-body">
+              <div class="ss-library-toolbar">
+                <input type="search" class="ss-search" placeholder="{{localize "SOUNDSTAGE.Search"}}" value="{{searchQuery}}" data-action="librarySearch" aria-label="{{localize "SOUNDSTAGE.Search"}}">
+                {{#if userIsGM}}
+                <label class="ss-btn ss-btn-small ss-import-label">
+                  <i class="fa-solid fa-upload" aria-hidden="true"></i> {{localize "SOUNDSTAGE.Import"}}
+                  <input type="file" accept="audio/*" multiple data-ss-import hidden>
+                </label>
+                {{/if}}
+              </div>
+              <ul class="ss-asset-list" data-asset-list>
+                {{#each libraryAssets}}
+                <li class="ss-asset-row" data-asset-id="{{id}}">
+                  <i class="fa-solid fa-file-audio ss-asset-icon" aria-hidden="true"></i>
+                  <span class="ss-asset-name" title="{{name}}">{{name}}</span>
+                  {{#if @root.userIsGM}}
+                  <button type="button" class="ss-btn ss-btn-small ss-add-btn" data-action="sfxAdd" data-asset-id="{{id}}" title="{{localize "SOUNDSTAGE.AddToSoundboard"}}" aria-label="{{localize "SOUNDSTAGE.AddToSoundboard"}}">+ SFX</button>
+                  {{/if}}
+                </li>
+                {{else}}
+                <li class="ss-asset-empty">{{localize "SOUNDSTAGE.LibraryEmpty"}}</li>
+                {{/each}}
+              </ul>
+            </div>
+          </section>
+        </main>
+        <aside class="ss-monitors" data-monitors>
+          <div class="ss-monitors-head">
+            <span class="ss-eyebrow">{{localize "SOUNDSTAGE.ChannelMonitors"}}</span>
+            <button type="button" class="ss-icon-btn" data-action="monitorsToggle" title="{{localize "SOUNDSTAGE.CollapseMonitors"}}" aria-label="{{localize "SOUNDSTAGE.CollapseMonitors"}}"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
+          </div>
+          {{#each monitors}}
+          <section class="ss-panel ss-monitor {{id}}" data-monitor="{{id}}">
+            <header class="ss-monitor-header">
+              {{#if icon}}<i class="{{icon}}" aria-hidden="true"></i>{{/if}}
+              <h3 class="ss-monitor-title">{{label}}</h3>
+            </header>
+            <div class="ss-monitor-content" data-monitor-content>
+              {{#if items.length}}
+              <ul class="ss-monitor-list">
+                {{#each items}}
+                <li class="ss-monitor-item">
+                  <span class="ss-monitor-item-name">{{label}}</span>
+                  <button type="button" class="ss-monitor-stop" data-action="sfxStop" data-button-id="{{id}}" title="{{localize "SOUNDSTAGE.Stop"}}" aria-label="{{localize "SOUNDSTAGE.Stop"}}"><i class="fa-solid fa-stop" aria-hidden="true"></i></button>
+                </li>
+                {{/each}}
+              </ul>
+              {{else}}
+              <p class="ss-monitor-empty">{{hint}}</p>
+              {{/if}}
+            </div>
+          </section>
+          {{/each}}
+        </aside>
+      </div>
+      <footer class="ss-panel ss-mixbar" data-mixer>
+        <div class="ss-channels">
+          {{#each mixerChannels}}
+          <div class="ss-channel {{id}}">
+            <label class="ss-channel-label">{{label}}</label>
+            <div class="ss-channel-row">
+              <span class="ss-fader-wrap">
+                <input type="range" class="ss-mixer-fader {{id}}" min="0" max="1" step="0.01" value="{{value}}" style="--ss-fill: {{percent}}%" data-action="mixerChange" data-channel="{{id}}" aria-label="{{label}}">
+              </span>
+              <output class="ss-mixer-value" data-mixer-value="{{id}}">{{percent}}%</output>
+              <button type="button" class="ss-channel-mute {{#if muted}}active{{/if}}" data-action="mixerMute" data-channel="{{id}}" aria-pressed="{{#if muted}}true{{else}}false{{/if}}" aria-label="{{localize "SOUNDSTAGE.Mute"}} {{label}}" title="{{localize "SOUNDSTAGE.Mute"}} {{label}}">
+                <i class="fa-solid {{#if muted}}fa-volume-xmark{{else}}fa-volume-high{{/if}}" aria-hidden="true"></i>
+              </button>
+            </div>
+          </div>
           {{/each}}
         </div>
-
-        <div class="ss-tab-panels">
-
-          <div class="ss-tab-panel" role="tabpanel" data-tab-panel="sfx" {{#unless activeSfx}}hidden{{/unless}}>
-            <div class="ss-sfx-grid" data-sfx-grid>
-              {{#each sfxButtons}}
-              <div class="ss-sfx-item {{#if playing}}playing{{/if}}" data-button-id="{{id}}">
-                <button type="button" class="ss-sfx-btn {{#if playing}}playing{{/if}}" data-action="sfxTrigger" data-button-id="{{id}}">
-                  <span class="ss-sfx-name" title="{{label}}">{{label}}</span>
-                  {{#if playing}}<span class="ss-sfx-state">{{localize "SOUNDSTAGE.Playing"}}</span>{{/if}}
-                </button>
-                <button type="button" class="ss-sfx-stop" data-action="sfxStop" data-button-id="{{id}}" title="{{localize "SOUNDSTAGE.Stop"}}" aria-label="{{localize "SOUNDSTAGE.Stop"}}"><i class="fa-solid fa-stop"></i></button>
-              </div>
-              {{else}}
-              <p class="ss-empty-hint">{{localize "SOUNDSTAGE.NoSfxButtons"}}</p>
-              {{/each}}
-            </div>
-          </div>
-
-          <div class="ss-tab-panel" role="tabpanel" data-tab-panel="ambience" {{#unless activeAmbience}}hidden{{/unless}}>
-            <div class="ss-ambience-mix">
-              <div class="ss-mix-selector" data-mix-selector></div>
-              <div class="ss-layers" data-layers></div>
-              <p class="ss-empty-hint">{{localize "SOUNDSTAGE.AmbienceEmpty"}}</p>
-            </div>
-          </div>
-
-          <div class="ss-tab-panel" role="tabpanel" data-tab-panel="music" {{#unless activeMusic}}hidden{{/unless}}>
-            <div class="ss-playlist">
-              <div class="ss-playlist-selector" data-playlist-selector></div>
-              <div class="ss-transport" data-transport>
-                <button type="button" class="ss-transport-btn" data-action="previous" aria-label="Previous"><i class="fa-solid fa-step-backward"></i></button>
-                <button type="button" class="ss-transport-btn" data-action="play" aria-label="Play"><i class="fa-solid fa-play"></i></button>
-                <button type="button" class="ss-transport-btn" data-action="pause" aria-label="Pause"><i class="fa-solid fa-pause"></i></button>
-                <button type="button" class="ss-transport-btn" data-action="stop" aria-label="Stop"><i class="fa-solid fa-stop"></i></button>
-                <button type="button" class="ss-transport-btn" data-action="next" aria-label="Next"><i class="fa-solid fa-step-forward"></i></button>
-                <input type="range" class="ss-progress" min="0" max="100" value="0" data-action="seek" aria-label="Seek"><span class="ss-time">0:00 / 0:00</span>
-                <button type="button" class="ss-transport-btn" data-action="shuffle" aria-label="Shuffle"><i class="fa-solid fa-random"></i></button>
-                <button type="button" class="ss-transport-btn" data-action="repeat" aria-label="Repeat"><i class="fa-solid fa-repeat"></i></button>
-              </div>
-              <div class="ss-track-list" data-track-list></div>
-              <p class="ss-empty-hint">{{localize "SOUNDSTAGE.MusicEmpty"}}</p>
-            </div>
-          </div>
+        <div class="ss-tools">
+          {{#if monitorsCollapsed}}
+          <button type="button" class="ss-btn ss-btn-small" data-action="monitorsToggle">{{localize "SOUNDSTAGE.Monitors"}}</button>
+          {{/if}}
+          <button type="button" class="ss-btn ss-btn-small {{#if masterMuted}}active{{/if}}" data-action="globalMute" aria-pressed="{{#if masterMuted}}true{{else}}false{{/if}}">{{#if masterMuted}}{{localize "SOUNDSTAGE.Unmute"}}{{else}}{{localize "SOUNDSTAGE.Mute"}}{{/if}}</button>
+          {{#if userIsGM}}
+          <button type="button" class="ss-btn ss-btn-small {{#if editUnlocked}}active{{/if}}" data-action="editUnlock" aria-pressed="{{#if editUnlocked}}true{{else}}false{{/if}}">{{localize "SOUNDSTAGE.Edit"}}</button>
+          {{/if}}
+          <button type="button" class="ss-stop-all" data-action="stopAll" aria-label="{{localize "SOUNDSTAGE.StopAll"}}" title="{{localize "SOUNDSTAGE.StopAll"}}">
+            <i class="fa-solid fa-stop-circle" aria-hidden="true"></i> {{localize "SOUNDSTAGE.StopAll"}}
+          </button>
         </div>
-      </main>
-
-      <aside class="ss-monitors" data-monitors>
-        {{#each monitors}}
-        <section class="ss-monitor" data-monitor="{{id}}">
-          <header class="ss-monitor-header">
-            <span>{{label}}</span>
-          </header>
-          <div class="ss-monitor-content" data-monitor-content></div>
-        </section>
-        {{/each}}
-      </aside>
+      </footer>
+      <div class="ss-status" role="status"><span class="ss-status-dot" aria-hidden="true"></span> {{statusText}}</div>
     </div>
-
-    <footer class="ss-footer">
-      <div class="ss-master-mixer">
-        {{#each mixerChannels}}
-        <div class="ss-mixer-channel">
-          <span class="ss-mixer-label">{{label}}</span>
-          <input type="range" class="ss-mixer-fader {{id}}" min="0" max="1" step="0.01" value="{{value}}" data-action="mixerChange" data-channel="{{id}}" aria-label="{{label}} volume">
-          <span class="ss-mixer-value" data-mixer-value="{{id}}">{{percent}}%</span>
-          <button type="button" class="ss-mixer-mute {{#if muted}}active{{/if}}" data-action="mixerMute" data-channel="{{id}}" aria-label="{{localize "SOUNDSTAGE.Mute"}} {{label}}" title="{{localize "SOUNDSTAGE.Mute"}} {{label}}"><i class="fa-solid fa-volume-mute"></i></button>
-        </div>
-        {{/each}}
-      </div>
-      <div class="ss-emergency">
-        {{#if userIsGM}}
-        <button type="button" class="ss-btn ss-btn-small {{#if editUnlocked}}active{{/if}}" data-action="editUnlock">{{localize "SOUNDSTAGE.Edit"}}</button>
-        {{/if}}
-        <button type="button" class="ss-stop-all" data-action="stopAll" aria-label="{{localize "SOUNDSTAGE.StopAll"}}" title="{{localize "SOUNDSTAGE.StopAll"}}">
-          <i class="fa-solid fa-stop-circle"></i> {{localize "SOUNDSTAGE.StopAll"}}
-        </button>
-      </div>
-    </footer>
   </div>
 </section>

@@ -71,6 +71,19 @@ node tests/e2e/soundstage.e2e.mjs
 - Saída: JSON com `steps`, `errors`, `failure`; código de saída 1 se falhar ou houver erro de console.
 - Limite: verifica estado observável do motor/UI, não audibilidade real nem sincronização entre dois clientes.
 
+## Captura visual (RF03)
+
+Script reutilizável de evidências visuais: `tests/e2e/soundstage.visual.mjs` (mesmo ambiente Playwright e mundo dev do E2E).
+
+```bash
+node tests/e2e/soundstage.visual.mjs
+```
+
+- Normaliza preferências visuais do usuário dev (`userLayout`), esvazia temporariamente o catálogo para capturar o estado vazio e o restaura em `finally`.
+- Gera em `docs/evidence/screenshots/`: `rf03-empty-900x600.png`, `rf03-content-900x600.png`, `rf03-content-active-900x600.png`, `rf03-library-open-900x600.png`, `rf03-collapsed-900x600.png`, `rf03-content-720x520.png` e `rf03-content-expanded-1100x700.png`.
+- Valida abas dentro da barra sem truncamento, Stop All visível, primeiro tile SFX totalmente visível e ausência de overflow horizontal em 900×600, 720×520 e 1100×700.
+- Saída: JSON com `ok`, `shots`, `metrics`, `errors`; `exit=1` se falhar ou houver erro de console.
+
 ## Registro de resultado
 
 Preencher em `docs/evidence/E0.md` (status `Pending` · `Partial` · `Failed` · `Verified`, com causa). Não carimbar tolerâncias Q-11 sem decisão de produto.

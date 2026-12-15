@@ -111,3 +111,14 @@ Sem release.
 - Documentação: `tests/runtime.md` (execução E2E), `README.md`, `PROJECT_CONTEXT.md`.
 
 Sem release.
+
+## 15/12/2026 · RF03 — implementação visual da Director Console (branch: soundstage-premium)
+
+- `styles/soundstage.css` reescrito como Design System próprio (`--ss-*`) isolado do tema do Foundry (`:where()` reset, container queries `ss`), com composição brandbar/Director/workspace/monitores/Master Mixer/status fiel ao HTML de referência; faders verticais acima de 1050px, sliders horizontais compactos abaixo; biblioteca abrível/recolhível (faixa compacta em ≤780px); monitores recolhíveis; estados vazios compactos.
+- `templates/console.hbs` reestruturado: abas em 3 colunas com acento por canal, workhead, tiles com glifo/estado/contagem, biblioteca no rodapé do workspace, monitores com estado informativo, mixer com 4 canais e mute em ícone, tools (Monitors/Mute/Edit/Stop All) e linha de status. Sem controles fictícios de Studio/Ambience/Music.
+- `src/ui/console.mjs`: preferências visuais persistidas em `userLayout` (biblioteca recolhível — padrão recolhida e autoaberta quando vazia; monitores recolhíveis; colunas 2–5 e tamanho de tile no Editar GM), monitores dinâmicos por aba (SFX ativos, Ambience, Music), formato de vozes ativas, atualização imediata de valor/preenchimento do fader; actions novas `libraryToggle`, `monitorsToggle`, `globalMute`.
+- `lang/en.json` + `lang/pt-BR.json`: chaves simétricas novas para subtítulo, modos, cabeçalhos, grade, monitores, biblioteca, status e vozes ativas.
+- Evidências RF03 em `docs/evidence/E0.md` com screenshots `docs/evidence/screenshots/rf03-*.png` (vazio, conteúdo, tocando, biblioteca aberta, monitores recolhidos, 720×520, expandido 1100×700) e registro das diferenças frente aos mockups.
+- Testes: `node --test tests/*.test.mjs` → **56/56**; E2E `tests/e2e/soundstage.e2e.mjs` → **14/14, exit 0, 0 erros** (helper `ensureLibraryOpen` para a biblioteca recolhida); novo `tests/e2e/soundstage.visual.mjs` → `ok=true` com métricas de abas, Stop All, tile visível e overflow; verificação interativa via Playwright MCP (build 371).
+
+Sem release.

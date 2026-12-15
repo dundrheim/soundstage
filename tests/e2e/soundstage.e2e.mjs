@@ -123,12 +123,23 @@ async function closeConsoleViaWindowHeader() {
 const waitReady = () => page.waitForFunction(() => globalThis.game?.ready === true, null, { timeout: 120000 });
 const waitSoundstage = () => page.waitForFunction(() => Boolean(globalThis.Soundstage), null, { timeout: 20000 });
 
+async function ensureLibraryOpen() {
+  const collapsed = await page.locator("#soundstage-console .ss-library")
+    .evaluate((el) => el.classList.contains("collapsed"))
+    .catch(() => false);
+  if (collapsed) {
+    await page.locator('#soundstage-console .ss-panel-header [data-action="libraryToggle"]').click();
+    await page.waitForTimeout(200);
+  }
+}
+
 async function ensureAsset(fixture, filePath) {
   const exists = await page.evaluate((name) => {
     const catalog = game.settings.get("soundstage", "catalog") ?? {};
     return Object.values(catalog.assets ?? {}).some((asset) => asset.name === name);
   }, fixture.name);
   if (!exists) {
+    await ensureLibraryOpen();
     await page.locator("#soundstage-console [data-ss-import]").setInputFiles(filePath);
     await page.waitForFunction((name) => {
       const catalog = game.settings.get("soundstage", "catalog") ?? {};
@@ -150,6 +161,7 @@ async function ensureSfxButton(assetName) {
   if (state.error) throw new Error(`asset missing: ${assetName}`);
   if (state.buttonId) return { buttonId: state.buttonId, created: false };
 
+  await ensureLibraryOpen();
   await page.locator(`#soundstage-console [data-action="sfxAdd"][data-asset-id="${state.assetId}"]`).click();
   await page.waitForFunction((assetId) => {
     const catalog = game.settings.get("soundstage", "catalog") ?? {};
