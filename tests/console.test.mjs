@@ -47,7 +47,7 @@ test("ConsoleUI uses ApplicationV2 parts and declared actions", () => {
   }
 });
 
-test("_prepareContext computes mixer percentages, mute flags, tabs and soundscape selection", async () => {
+test("_prepareContext computes mixer percentages, mute flags, tabs without Soundscape selection", async () => {
   const app = new ConsoleUI(fakeSoundstage());
   await app.initialize();
   assert.equal(app.activeTab, "music");
@@ -56,7 +56,6 @@ test("_prepareContext computes mixer percentages, mute flags, tabs and soundscap
   assert.equal(context.mode, "soundstage");
   assert.equal(context.isNative, false);
   assert.equal(context.suspended, false);
-  assert.equal(context.musicOverride, true);
 
   const music = context.mixerChannels.find(c => c.id === "music");
   assert.equal(music.value, 0.4);
@@ -66,8 +65,7 @@ test("_prepareContext computes mixer percentages, mute flags, tabs and soundscap
   const sfx = context.mixerChannels.find(c => c.id === "sfx");
   assert.equal(sfx.muted, true);
 
-  const selected = context.soundscapes.filter(s => s.selected).map(s => s.id);
-  assert.deepEqual(selected, ["s1"]);
+  assert.equal(context.soundscapes, undefined);
   assert.equal(context.tabs.find(t => t.id === "music").active, true);
   assert.equal(context.activeMusic, true);
   assert.equal(context.activeSfx, false);
@@ -196,11 +194,11 @@ function richSoundstage(overrides = {}) {
   };
 }
 
-test("_prepareContext exposes presentation, favorites, groups, overlap counts and inspector when unlocked", async () => {
+test("_prepareContext exposes presentation, favorites, groups, overlap counts and inspector for GM", async () => {
   globalThis.game.user = { id: "gm1", isGM: true };
   const app = new ConsoleUI(richSoundstage());
   await app.initialize();
-  app._editUnlocked = true;
+  await app._onLibraryToggle();
   app._selectedButtonId = "b1";
 
   const context = await app._prepareContext({});
@@ -232,7 +230,7 @@ test("SFX filters (search, favorites, group) narrow the soundboard while server 
   globalThis.game.user = { id: "gm1", isGM: true };
   const app = new ConsoleUI(richSoundstage());
   await app.initialize();
-  app._editUnlocked = true;
+  await app._onLibraryToggle();
 
   app._buttonSearch = "miss";
   let context = await app._prepareContext({});
@@ -253,8 +251,8 @@ test("SFX filters (search, favorites, group) narrow the soundboard while server 
   assert.deepEqual(context.libraryAssets.map((a) => a.id), ["a2"]);
 });
 
-test("edit actions require Live unlock and GM role", async () => {
-  globalThis.game.user = { id: "gm1", isGM: true };
+test("edit actions require GM role", async () => {
+  globalThis.game.user = { id: "player1", isGM: false };
   const soundstage = richSoundstage();
   const app = new ConsoleUI(soundstage);
   await app.initialize();
@@ -269,7 +267,6 @@ test("edit actions require Live unlock and GM role", async () => {
   assert.equal(soundstage.calls.moveButton.length, 0);
   assert.equal(soundstage.calls.removeAsset.length, 0);
 
-  app._editUnlocked = true;
   globalThis.game.user = { id: "player1", isGM: false };
   assert.equal((await app._onSfxSave()).error, "Permission denied");
   await app._onSfxDelete({}, "b1");
@@ -282,7 +279,6 @@ test("Inspector save updates button presentation/tags; preview and favorites cal
   const soundstage = richSoundstage();
   const app = new ConsoleUI(soundstage);
   await app.initialize();
-  app._editUnlocked = true;
   app._selectedButtonId = "b1";
   const values = {
     "[data-ss-inspector-label]": { value: "Big Hit" },
@@ -323,7 +319,6 @@ test("reorder drop, move, delete and group creation persist through ImportManage
   const soundstage = richSoundstage();
   const app = new ConsoleUI(soundstage);
   await app.initialize();
-  app._editUnlocked = true;
 
   await app._reorderDroppedButton("b2", "b1", false);
   assert.deepEqual(soundstage.calls.reorder.at(-1), ["default", ["b2", "b1"]]);
@@ -337,12 +332,9 @@ test("reorder drop, move, delete and group creation persist through ImportManage
   await app._onGroupCreate();
   assert.deepEqual(soundstage.calls.createGroup, [["default", "Boss"]]);
 
-  await app._onEditUnlock();
-  assert.equal(app._editUnlocked, false);
-  assert.equal(app._selectedButtonId, null);
 });
 
-test("group rename/delete and image upload require Live edit unlock and call ImportManager", async () => {
+test("group rename/delete and image upload require GM role and call ImportManager", async () => {
   globalThis.game.user = { id: "gm1", isGM: true };
   const soundstage = richSoundstage();
   const calls = {
@@ -362,14 +354,15 @@ test("group rename/delete and image upload require Live edit unlock and call Imp
     querySelectorAll: () => []
   };
 
+  game.user = game.users.get("player1");
   await app._onGroupRename({}, "g1");
   await app._onGroupDelete({}, "g1");
   const imageResult = await app._onSfxImageUpload({}, { files: [{ name: "icon.png", type: "image/png" }], value: "x" });
   assert.equal(calls.renameGroup.length, 0);
   assert.equal(calls.deleteGroup.length, 0);
-  assert.equal(imageResult.success, false, "locked edit must not upload");
+  assert.equal(imageResult.success, false, "player must not upload");
 
-  app._editUnlocked = true;
+  game.user = game.users.get("gm1");
   await app._onGroupRename({}, "g1");
   await app._onGroupDelete({}, "g1");
   const uploaded = await app._onSfxImageUpload({}, { files: [{ name: "icon.png", type: "image/png" }], value: "x" });
@@ -379,12 +372,11 @@ test("group rename/delete and image upload require Live edit unlock and call Imp
   assert.equal(uploaded.success, true);
 
   app._buttonGroupFilter = "g1";
-  app._editUnlocked = true;
   await app._onGroupDelete({}, "g1");
   assert.equal(app._buttonGroupFilter, "");
 });
 
-test("_prepareContext projects ambience mixes, layers, transition and compact monitor states", async () => {
+test("_prepareContext projects ambience mixes, layers, transition and no monitors", async () => {
   globalThis.game.user = { id: "gm1", isGM: true };
   const sessionState = {
     mode: "soundstage",
@@ -470,14 +462,10 @@ test("_prepareContext projects ambience mixes, layers, transition and compact mo
   assert.equal(wind.percent, 30);
 
   app._activeTab = "sfx";
-  const monitorContext = await app._prepareContext({});
-  const monitor = monitorContext.monitors.find((m) => m.id === "ambience");
-  assert.ok(monitor);
-  assert.equal(monitor.items.length, 1);
-  assert.equal(monitor.items[0].layerId, "l1");
+  assert.equal((await app._prepareContext({})).monitors, undefined);
 });
 
-test("ambience operational and structural actions enforce edit unlock and submit/persist correctly", async () => {
+test("ambience operational and structural actions enforce GM permissions and submit/persist correctly", async () => {
   globalThis.game.user = { id: "gm1", isGM: true };
   const submitted = [];
   const calls = { createAmbientLayer: [], removeAmbientLayer: [], createAmbientMix: [], updateAmbientMix: [], deleteAmbientMix: [], saveAmbientMix: [], preview: [] };
@@ -525,6 +513,7 @@ test("ambience operational and structural actions enforce edit unlock and submit
   assert.deepEqual(submitted.map((c) => c.type), ["setLayerActive", "applyMix", "setAmbienceTransition"]);
   assert.equal(submitted[0].active, false);
   assert.equal(submitted[2].transitionMs, 2500);
+  game.user = game.users.get("player1");
   assert.equal((await app._onAmbienceMixSave()).error, "Permission denied");
   await app._onAmbienceLayerAdd({}, "a1");
   await app._onAmbienceLayerDelete({}, "l1");
@@ -535,7 +524,7 @@ test("ambience operational and structural actions enforce edit unlock and submit
   assert.equal(calls.createAmbientLayer.length, 0);
   assert.equal(calls.saveAmbientMix.length, 0);
 
-  app._editUnlocked = true;
+  game.user = game.users.get("gm1");
   const input = { value: "0.25", dataset: { layerId: "l1" }, style: { setProperty() {} }, closest: () => null, ownerDocument: { activeElement: null } };
   app._onAmbienceGainInput(input, "l1");
   assert.equal(app._layerDragId, "l1");
@@ -587,6 +576,7 @@ test("_prepareContext exposes library assets and soundboard buttons with playing
     }
   });
   await app.initialize();
+  await app._onLibraryToggle();
 
   const context = await app._prepareContext({});
   assert.equal(context.boardId, "default");
@@ -696,7 +686,6 @@ test("Music context projects playlists/tracks/queue and music actions submit ses
   assert.equal(context.musicPlaying, true);
   assert.equal(context.musicRepeat, "all");
   assert.equal(context.musicRepeatLabel, "SOUNDSTAGE.RepeatAll");
-  assert.equal(context.showMusicAdd, false, "library add button requires Edit Mode");
 
   app._musicSearch = "chase";
   context = await app._prepareContext({});
@@ -720,10 +709,11 @@ test("Music context projects playlists/tracks/queue and music actions submit ses
   assert.equal(submitted[3].entryId, "e2");
   assert.equal(submitted[6].playlistId, "p2");
 
+  game.user = game.users.get("player1");
   assert.equal((await app._onMusicEntryAdd({}, "a1")).error, "Permission denied");
   assert.equal(calls.addPlaylistEntry.length, 0);
 
-  app._editUnlocked = true;
+  game.user = game.users.get("gm1");
   app.element = {
     querySelector: (selector) => {
       if (selector === "[data-ss-music-new]") return { value: "New List" };

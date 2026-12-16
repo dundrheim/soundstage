@@ -17,7 +17,6 @@
     <input type="range" class="ss-amb-transition" min="0" max="10" step="0.1" value="{{ambientTransitionSeconds}}" style="--ss-fill: {{ambientTransitionPercent}}%" data-ss-amb-transition aria-label="{{localize "SOUNDSTAGE.AmbientTransition"}}">
     <output class="ss-amb-transition-value" data-ss-amb-transition-value>{{ambientTransitionSeconds}}s</output>
   </label>
-  <button type="button" class="ss-btn ss-btn-small" data-action="ambienceLibraryOpen"><i class="fa-solid fa-list" aria-hidden="true"></i> {{localize "SOUNDSTAGE.AudioLibrary"}}</button>
   <span class="ss-amb-toolbar-status">{{ambientStatusText}}</span>
 </div>
 {{#if showGridEdit}}

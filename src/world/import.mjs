@@ -975,7 +975,7 @@ export class ImportManager {
 
   /**
    * Explicitly persist the current operational layer state into a saved Ambient Mix (R-31).
-   * Only called from the Edit Mode save action; operational changes never edit saved mixes by themselves.
+   * Only called from the explicit save action; operational changes never edit saved mixes by themselves.
    * @param {string} mixId
    * @param {Object} layerState
    */

@@ -3,6 +3,8 @@
   {{#if activeVoicesLabel}}<span class="ss-chip">{{activeVoicesLabel}}</span>{{/if}}
 </div>
 {{#if showGridEdit}}
+<details class="ss-organization" {{#if organizationOpen}}open{{/if}}>
+<summary>{{localize "SOUNDSTAGE.Organize"}}</summary>
 <div class="ss-edit-bar">
   <span class="ss-edit-label">{{localize "SOUNDSTAGE.EditGrid"}}</span>
   <label class="ss-field">
@@ -46,8 +48,12 @@
   {{/each}}
 </div>
 {{/if}}
-{{/if}}
-{{#if inlineInspector}}
+</details>
+<div class="ss-sfx-menu ss-panel" popover="auto" data-sfx-menu>
+  <button type="button" class="ss-btn" data-action="sfxSelect" data-field="label">{{localize "SOUNDSTAGE.Rename"}}</button>
+  <button type="button" class="ss-btn" data-action="sfxSelect" data-field="icon">{{localize "SOUNDSTAGE.ChangeIcon"}}</button>
+  <button type="button" class="ss-btn ss-btn-danger" data-action="sfxDelete">{{localize "SOUNDSTAGE.DeleteButton"}}</button>
+</div>
 {{#if showInspector}}
 {{> "modules/soundstage/templates/partials/sfx-inspector.hbs"}}
 {{/if}}

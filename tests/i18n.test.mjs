@@ -59,7 +59,10 @@ test("console title, tab labels and settings names resolve through dotted paths"
     "soundstage.console.title",
     "soundstage.console.tab.sfx",
     "soundstage.console.stopall",
-    "soundstage.console.edit.unlock"
+    "SOUNDSTAGE.ChangeIcon",
+    "SOUNDSTAGE.AmbientLayerAdded",
+    "SOUNDSTAGE.Rename",
+    "SOUNDSTAGE.Organize"
   ];
 
   for (const key of keys) {

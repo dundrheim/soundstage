@@ -14,48 +14,21 @@ settingsStore.set("soundstage.userLayout", {
 
 const { ConsoleUI } = await import("../src/ui/console.mjs");
 
-test("Studio Mode switches template without touching session or audio; editing policy differs from Live", async () => {
-  globalThis.game.user = { id: "gm1", isGM: true };
-  const submitted = [];
-  const audioCalls = [];
-  const soundstage = {
-    sessionCoordinator: {
-      getSessionState: () => ({ mode: "soundstage", gmMixerState: { master: 1, sfx: 1, ambience: 1, music: 1 } }),
-      subscribeToPortraits: () => () => {},
-      submitCommand: async (command) => { submitted.push(command); return { success: true }; }
-    },
-    worldStore: { getCatalog: () => ({ soundscapes: {}, assets: {}, folders: {} }) },
-    library: {},
-    sfxManager: { getActiveVoices: () => [], previewAsset: async (id) => { audioCalls.push(["previewAsset", id]); return { success: true }; } }
-  };
-  const app = new ConsoleUI(soundstage);
-  await app.initialize();
-
-  const liveParts = app._configureRenderParts({});
-  assert.ok(liveParts.root.template.endsWith("modules/soundstage/templates/console.hbs"));
-  assert.ok(liveParts.root.templates.some((path) => path.endsWith("templates/partials/sfx-panel.hbs")));
-  assert.equal(app._canEdit(), false, "Live keeps structural editing locked until explicit unlock");
-
-  await app._onUiModeChange({}, "studio");
-  assert.equal(app._uiMode, "studio");
-  const studioParts = app._configureRenderParts({});
-  assert.ok(studioParts.root.template.endsWith("modules/soundstage/templates/studio.hbs"));
-  assert.equal(app._canEdit(), true, "Studio allows GM structural preparation without Live unlock");
-  assert.deepEqual(submitted, [], "changing workspace mode must not submit audio/session commands");
-  assert.deepEqual(audioCalls, [], "changing workspace mode must not touch audio managers");
-
-  globalThis.game.user = { id: "player1", isGM: false };
-  assert.equal(app._canEdit(), false);
-
-  globalThis.game.user = { id: "gm1", isGM: true };
-  await app._onUiModeChange({}, "live");
-  assert.equal(app._uiMode, "live");
-  assert.equal(app._canEdit(), false, "returning to Live restores the explicit unlock gate");
-  await app._onUiModeChange({}, "bogus");
-  assert.equal(app._uiMode, "live");
+test("opening the collection keeps one console and never submits a transport command", async () => {
+  game.user = { id: "gm1", isGM: true };
+  const app = new ConsoleUI(collectionSoundstage());
+  app.soundstage.sessionCoordinator.submitCommand = () => assert.fail("unexpected command");
+  assert.equal((await app._prepareContext({})).libraryOpen, false);
+  await app._onLibraryToggle();
+  assert.equal((await app._prepareContext({})).libraryOpen, true);
+  assert.ok(app._configureRenderParts({}).root.template.endsWith("console.hbs"));
+  assert.equal(app._canEdit(), true);
+  game.user = { id: "player1", isGM: false };
+  assert.equal((await app._prepareContext({})).libraryOpen, false);
+  game.user = { id: "gm1", isGM: true };
 });
 
-function studioSoundstage(overrides = {}) {
+function collectionSoundstage(overrides = {}) {
   globalThis.game.user = { id: "gm1", isGM: true };
   const sessionState = {
     mode: "soundstage",
@@ -150,11 +123,11 @@ function studioSoundstage(overrides = {}) {
   return soundstage;
 }
 
-test("Studio context projects folders, folder/category filters, global search, Inspector details and import feedback", async () => {
-  const soundstage = studioSoundstage();
+test("Collection context projects folders, folder/category filters, global search, Inspector details and import feedback", async () => {
+  const soundstage = collectionSoundstage();
   const app = new ConsoleUI(soundstage);
   await app.initialize();
-  await app._onUiModeChange({}, "studio");
+  await app._onLibraryToggle();
 
   app._folderFilter = "f1";
   app._selectedAssetId = "a1";
@@ -164,8 +137,7 @@ test("Studio context projects folders, folder/category filters, global search, I
   ];
 
   let context = await app._prepareContext({});
-  assert.equal(context.isStudio, true);
-  assert.equal(context.isLive, false);
+  assert.equal(context.libraryOpen, true);
   assert.equal(context.showGridEdit, true);
   assert.deepEqual(context.folders.map((folder) => [folder.id, folder.depth]), [["f1", 0], ["f2", 1], ["f3", 0]]);
   assert.equal(context.folders.find((folder) => folder.id === "f1").selected, true);
@@ -202,11 +174,11 @@ test("Studio context projects folders, folder/category filters, global search, I
   assert.equal(searchFilters.categories, undefined);
 });
 
-test("Studio actions prepare SFX/Ambience/Music, organize folders/assets and report per-item imports", async () => {
-  const soundstage = studioSoundstage();
+test("Collection actions prepare SFX/Ambience/Music, organize folders/assets and report per-item imports", async () => {
+  const soundstage = collectionSoundstage();
   const app = new ConsoleUI(soundstage);
   await app.initialize();
-  await app._onUiModeChange({}, "studio");
+  await app._onLibraryToggle();
 
   // Folder create selects the new folder; rename and parent move use ImportManager.
   app.element = { querySelector: (selector) => (selector === "[data-ss-folder-new]" ? { value: "Boss" } : null), querySelectorAll: () => [] };
@@ -274,11 +246,11 @@ test("Studio actions prepare SFX/Ambience/Music, organize folders/assets and rep
   assert.deepEqual(soundstage.calls.removeAsset, [["a2"]]);
 });
 
-test("Studio structural actions are denied for non-GM, even in Studio Mode", async () => {
-  const soundstage = studioSoundstage();
+test("Collection structural actions are denied for non-GM, even in Collection Mode", async () => {
+  const soundstage = collectionSoundstage();
   const app = new ConsoleUI(soundstage);
   await app.initialize();
-  await app._onUiModeChange({}, "studio");
+  await app._onLibraryToggle();
   globalThis.game.user = { id: "player1", isGM: false };
 
   app._folderFilter = "f1";
@@ -303,10 +275,10 @@ test("Studio structural actions are denied for non-GM, even in Studio Mode", asy
 });
 
 test("Drag & drop collects recursive folder entries and routes drops to import or folder move", async () => {
-  const soundstage = studioSoundstage();
+  const soundstage = collectionSoundstage();
   const app = new ConsoleUI(soundstage);
   await app.initialize();
-  await app._onUiModeChange({}, "studio");
+  await app._onLibraryToggle();
 
   const fileEntry = (name) => ({
     isFile: true,
@@ -339,7 +311,7 @@ test("Drag & drop collects recursive folder entries and routes drops to import o
     }
   };
   app._importResults = [];
-  app._bindStudioDropZone(zone, "f2");
+  app._bindCollectionDropZone(zone, "f2");
   await zone.dispatch("drop", {
     preventDefault() {},
     stopPropagation() {},

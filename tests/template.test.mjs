@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 const foundryHandlebars = "/home/crw/Downloads/FoundryVTT-Linux-14.371/resources/app/node_modules/handlebars";
 const hasHandlebars = existsSync(foundryHandlebars);
 
-const PARTIALS = ["brandbar", "director", "sfx-panel", "sfx-inspector", "ambience-panel", "music-panel"];
+const PARTIALS = ["brandbar", "collection", "sfx-panel", "sfx-inspector", "ambience-panel", "music-panel"];
 
 function registerPartials(Handlebars) {
   for (const name of PARTIALS) {
@@ -30,9 +30,6 @@ function renderConsole(context) {
   return renderTemplate("../templates/console.hbs", context);
 }
 
-function renderStudio(context) {
-  return renderTemplate("../templates/studio.hbs", context);
-}
 
 function baseContext() {
   return {
@@ -62,8 +59,7 @@ function baseContext() {
     libraryAssets: [{ id: "a1", name: "Rain", category: "sfx", tags: [] }],
     sfxButtons: [{ id: "b1", label: "Rain", playing: true, instances: 1 }],
     searchQuery: "",
-    monitors: [{ id: "ambience", label: "Ambience" }, { id: "music", label: "Music" }],
-    editUnlocked: false,
+    libraryOpen: true,
     userIsGM: true
   };
 }
@@ -89,7 +85,7 @@ test("console.hbs renders the three tabs, library and soundboard controls", { sk
   assert.equal(html.includes("data-ss-console-close"), false);
 });
 
-test("console.hbs renders SFX inspector, personalization, favorites and filters when edit is unlocked", { skip: !hasHandlebars }, () => {
+test("console.hbs renders SFX inspector, personalization, favorites and filters for GM", { skip: !hasHandlebars }, () => {
   const context = {
     ...baseContext(),
     showGridEdit: true,
@@ -124,6 +120,9 @@ test("console.hbs renders SFX inspector, personalization, favorites and filters 
 
   assert.ok(html.includes("data-inspector"));
   assert.ok(html.includes("data-ss-inspector-label"));
+  assert.match(html, /data-sfx-menu/);
+  assert.match(html, /data-field="label"/);
+  assert.match(html, /data-field="icon"/);
   assert.ok(html.includes("data-ss-inspector-image"));
   assert.ok(html.includes("data-ss-inspector-color"));
   assert.ok(html.includes("data-action=\"sfxSave\""));
@@ -148,17 +147,18 @@ test("console.hbs renders SFX inspector, personalization, favorites and filters 
   assert.ok(html.includes("data-action=\"assetDelete\""));
 });
 
-test("console.hbs keeps structural edit affordances hidden while Live edit is locked", { skip: !hasHandlebars }, () => {
-  const context = { ...baseContext(), showGridEdit: false, showInspector: false, editUnlocked: false };
+test("console.hbs keeps structural edit affordances hidden for unauthorized users", { skip: !hasHandlebars }, () => {
+  const context = { ...baseContext(), showGridEdit: false, showInspector: false };
   const html = renderConsole(context);
   assert.equal(html.includes("data-inspector"), false);
   assert.equal(html.includes("data-action=\"sfxSave\""), false);
   assert.equal(html.includes("draggable=\"true\""), false);
   assert.equal(html.includes("data-action=\"sfxDelete\""), false);
+  assert.doesNotMatch(html, /data-sfx-menu/);
   assert.equal(html.includes("data-action=\"assetDelete\""), false);
 });
 
-test("console.hbs renders ambience controls and protects structural mix editing by Edit Mode", { skip: !hasHandlebars }, () => {
+test("console.hbs renders ambience controls and protects structural mix editing by GM role", { skip: !hasHandlebars }, () => {
   const context = {
     ...baseContext(),
     activeTab: "ambience",
@@ -182,10 +182,6 @@ test("console.hbs renders ambience controls and protects structural mix editing 
         state: "error", error: true, errorMessage: "Asset not found", inMix: false
       }
     ],
-    monitors: [{
-      id: "ambience", label: "Ambience", icon: "fa-solid fa-water",
-      items: [{ id: "l1", layerId: "l1", label: "Rain" }]
-    }]
   };
   const html = renderConsole(context);
   assert.ok(html.includes('data-tab-panel="ambience"'));
@@ -231,7 +227,7 @@ test("console.hbs renders empty hints without assets or buttons", { skip: !hasHa
   assert.equal((html.match(/class="ss-tab-btn/g) || []).length, 3);
 });
 
-test("console.hbs renders music controls, tracks, queue and protects structural editing by Edit Mode", { skip: !hasHandlebars }, () => {
+test("console.hbs renders music controls, tracks, queue and protects structural editing by GM role", { skip: !hasHandlebars }, () => {
   const context = {
     ...baseContext(),
     activeTab: "music",
@@ -309,28 +305,13 @@ test("console.hbs renders music controls, tracks, queue and protects structural 
   assert.equal(locked.includes('data-action="musicEntryMove"'), false);
   assert.equal(locked.includes('draggable="true"'), false);
 
-  const monitorHtml = renderConsole({
-    ...baseContext(),
-    monitors: [{
-      id: "music", label: "Music", isMusic: true, musicTrackLabel: "Intro",
-      musicPlaylistName: "Main", musicPlaying: true, musicTimeText: "0:15 / 2:05", items: []
-    }]
-  });
-  assert.ok(monitorHtml.includes("ss-monitor-transport"));
-  assert.ok(monitorHtml.includes("Intro"));
-  assert.ok(monitorHtml.includes("Main"));
-  assert.ok(monitorHtml.includes('data-action="previous"'));
-  assert.ok(monitorHtml.includes('data-action="pause"'));
-  assert.ok(monitorHtml.includes('data-action="next"'));
-  assert.ok(monitorHtml.includes('data-action="stop"'));
+  assert.doesNotMatch(html, /ss-monitor|soundscapeChange|editUnlock|uiModeChange/);
 });
 
-function studioContext() {
+function collectionContext() {
   return {
     ...baseContext(),
-    uiMode: "studio",
-    isStudio: true,
-    isLive: false,
+    libraryOpen: true,
     showGridEdit: true,
     folders: [{
       id: "f1", name: "Combat", depth: 0, selected: false, count: 2,
@@ -355,14 +336,9 @@ function studioContext() {
   };
 }
 
-test("studio.hbs renders tree, library import surfaces, reused editors and Inspector", { skip: !hasHandlebars }, () => {
-  const html = renderStudio(studioContext());
-  assert.ok(html.includes('data-ui-mode="studio"'));
-  assert.ok(html.includes('data-action="uiModeChange"'));
-  assert.ok(html.includes('data-mode="studio"'));
-  assert.ok(html.includes('data-mode="live"'));
-  // Left: folder tree/navigation.
-  assert.ok(html.includes("data-studio-tree"));
+test("collection.hbs renders tree, library import surfaces, reused editors and Inspector", { skip: !hasHandlebars }, () => {
+  const html = renderConsole(collectionContext());
+  assert.ok(html.includes("data-library-panel"));
   assert.ok(html.includes('data-action="folderSelect"'));
   assert.ok(html.includes('data-action="folderCreate"'));
   assert.ok(html.includes('data-action="folderRename"'));
@@ -390,7 +366,6 @@ test("studio.hbs renders tree, library import surfaces, reused editors and Inspe
   assert.ok(html.includes('data-action="ambienceMixCreate"'));
   assert.ok(html.includes('data-action="groupCreate"'));
   // Right: Inspector of the selected asset + reused SFX inspector capability.
-  assert.ok(html.includes("data-studio-inspector"));
   assert.ok(html.includes("data-asset-inspector"));
   assert.ok(html.includes("data-ss-asset-name"));
   assert.ok(html.includes("data-ss-asset-tags"));
@@ -407,11 +382,12 @@ test("studio.hbs renders tree, library import surfaces, reused editors and Inspe
   assert.equal(html.includes('data-action="automationCreate"'), false);
 });
 
-test("studio.hbs protects structural editing for non-GM and disables deletion of referenced assets", { skip: !hasHandlebars }, () => {
-  const context = studioContext();
-  const player = renderStudio({
+test("collection.hbs protects structural editing for non-GM and disables deletion of referenced assets", { skip: !hasHandlebars }, () => {
+  const context = collectionContext();
+  const player = renderConsole({
     ...context,
     userIsGM: false,
+    libraryOpen: false,
     showGridEdit: false,
     libraryAssets: [{ ...context.libraryAssets[0], referenceCount: 2 }]
   });
@@ -422,7 +398,7 @@ test("studio.hbs protects structural editing for non-GM and disables deletion of
   assert.equal(player.includes('data-action="assetSave"'), false);
   assert.equal(player.includes('data-action="sfxPreview"'), false);
 
-  const gm = renderStudio(context);
+  const gm = renderConsole(context);
   const deleteButtons = gm.match(/data-action="assetDelete"[^>]*/g) || [];
   assert.ok(deleteButtons.length >= 1);
   assert.ok(deleteButtons.some((tag) => tag.includes("disabled")), "referenced asset delete must be disabled");

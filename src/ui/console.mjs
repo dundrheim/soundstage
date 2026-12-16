@@ -10,22 +10,15 @@
 
 const MODULE_ID = 'soundstage';
 const CONSOLE_TEMPLATE = `modules/${MODULE_ID}/templates/console.hbs`;
-const STUDIO_TEMPLATE = `modules/${MODULE_ID}/templates/studio.hbs`;
 const PARTIAL_TEMPLATES = [
+  `modules/${MODULE_ID}/templates/partials/collection.hbs`,
   `modules/${MODULE_ID}/templates/partials/brandbar.hbs`,
-  `modules/${MODULE_ID}/templates/partials/director.hbs`,
   `modules/${MODULE_ID}/templates/partials/sfx-panel.hbs`,
   `modules/${MODULE_ID}/templates/partials/sfx-inspector.hbs`,
   `modules/${MODULE_ID}/templates/partials/ambience-panel.hbs`,
   `modules/${MODULE_ID}/templates/partials/music-panel.hbs`
 ];
 const ASSET_DRAG_MIME = 'application/x-soundstage-asset';
-const STUDIO_CATEGORIES = [
-  { id: 'sfx', label: 'SOUNDSTAGE.TabSfx' },
-  { id: 'ambience', label: 'SOUNDSTAGE.TabAmbience' },
-  { id: 'music', label: 'SOUNDSTAGE.TabMusic' }
-];
-
 const TABS = [
   { id: 'sfx', label: 'SOUNDSTAGE.TabSfx', icon: 'fa-solid fa-bolt' },
   { id: 'ambience', label: 'SOUNDSTAGE.TabAmbience', icon: 'fa-solid fa-water' },
@@ -86,10 +79,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       tabChange: function (event, target) { return this._onTabChange(event, target.dataset.tab); },
       modeToggle: function (event) { return this._onModeToggle(event); },
       stopAll: function (event) { return this._onStopAll(event); },
-      releaseSuspension: function (event) { return this._onReleaseSuspension(event); },
-      releaseMusicOverride: function (event) { return this._onReleaseMusicOverride(event); },
       mixerMute: function (event, target) { return this._onMuteToggle(event, target.dataset.channel); },
-      editUnlock: function (event) { return this._onEditUnlock(event); },
       play: function (event) { return this._onPlayMusic(event); },
       pause: function (event) { return this._onPauseMusic(event); },
       stop: function (event) { return this._onStopMusic(event); },
@@ -100,7 +90,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       sfxTrigger: function (event, target) { return this._onSfxTrigger(event, target.dataset.buttonId); },
       sfxStop: function (event, target) { return this._onSfxStop(event, target.dataset.buttonId); },
       sfxAdd: function (event, target) { return this._onSfxAdd(event, target.dataset.assetId); },
-      sfxSelect: function (event, target) { return this._onSfxSelect(event, target.dataset.buttonId); },
+      sfxSelect: function (event, target) { return this._onSfxSelect(event, target.dataset.buttonId, target.dataset.field); },
       sfxFavorite: function (event, target) { return this._onSfxFavorite(event, target.dataset.buttonId); },
       sfxPreview: function (event, target) { return this._onSfxPreview(event, target); },
       sfxSave: function (event) { return this._onSfxSave(event); },
@@ -114,8 +104,6 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       assetFavoritesFilter: function (event) { return this._onAssetFavoritesFilter(event); },
       assetDelete: function (event, target) { return this._onAssetDelete(event, target.dataset.assetId); },
       libraryToggle: function (event) { return this._onLibraryToggle(event); },
-      monitorsToggle: function (event) { return this._onMonitorsToggle(event); },
-      globalMute: function (event) { return this._onGlobalMute(event); },
       ambienceToggle: function (event, target) { return this._onAmbienceToggle(event, target.dataset.layerId, target.dataset.active); },
       ambiencePreview: function (event, target) { return this._onAmbiencePreview(event, target.dataset.layerId); },
       ambienceLayerAdd: function (event, target) { return this._onAmbienceLayerAdd(event, target.dataset.assetId); },
@@ -126,7 +114,6 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       ambienceMixSave: function (event) { return this._onAmbienceMixSave(event); },
       ambienceLinkAdd: function (event, target) { return this._onAmbienceLinkToggle(event, target.dataset.layerId, true); },
       ambienceLinkRemove: function (event, target) { return this._onAmbienceLinkToggle(event, target.dataset.layerId, false); },
-      ambienceLibraryOpen: function (event) { return this._onAmbienceLibraryOpen(event); },
       musicPlayEntry: function (event, target) { return this._onMusicPlayEntry(event, target.dataset.entryId, target.dataset.playlistId); },
       musicEntryAdd: function (event, target) { return this._onMusicEntryAdd(event, target.dataset.assetId); },
       musicEntryRemove: function (event, target) { return this._onMusicEntryRemove(event, target.dataset.entryId); },
@@ -138,7 +125,6 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       musicPlaylistRename: function (event) { return this._onMusicPlaylistRename(event); },
       musicPlaylistDelete: function (event) { return this._onMusicPlaylistDelete(event); },
       musicImportNative: function (event) { return this._onMusicImportNative(event); },
-      uiModeChange: function (event, target) { return this._onUiModeChange(event, target?.dataset?.mode); },
       assetSelect: function (event, target) { return this._onAssetSelect(event, target?.dataset?.assetId); },
       assetSave: function (event) { return this._onAssetSave(event); },
       folderSelect: function (event, target) { return this._onFolderSelect(event, target?.dataset?.folderId ?? null); },
@@ -151,23 +137,20 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   };
 
   static PARTS = {
-    root: { template: CONSOLE_TEMPLATE, root: true }
+    root: { template: CONSOLE_TEMPLATE, templates: PARTIAL_TEMPLATES, root: true }
   };
 
   constructor(soundstage) {
     super();
     this.soundstage = soundstage;
-    this._uiMode = 'live';
     this._selectedAssetId = null;
     this._folderFilter = null;
     this._assetCategoryFilter = '';
     this._importResults = [];
     this._draggingAssetId = null;
     this._activeTab = 'sfx';
-    this._editUnlocked = false;
+    this._libraryOpen = false;
     this._searchQuery = '';
-    this._libraryCollapsed = true;
-    this._monitorsCollapsed = false;
     this._gridColumns = 4;
     this._tileSize = 'md';
     this._selectedButtonId = null;
@@ -193,20 +176,6 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     this._pendingRenderOptions = null;
   }
 
-  /**
-   * Switch the root template between Live (Director Console) and Studio Mode.
-   * Both modes share the same application instance, catalog and audio managers; switching only
-   * re-renders, so playback is never interrupted (R-03).
-   */
-  _configureRenderParts(options) {
-    const parts = super._configureRenderParts(options);
-    if (parts.root) {
-      parts.root.template = this._uiMode === 'studio' ? STUDIO_TEMPLATE : CONSOLE_TEMPLATE;
-      parts.root.templates = [...PARTIAL_TEMPLATES];
-    }
-    return parts;
-  }
-
   /** True while the user is typing a mix name in the Ambience edit bar. */
   _isEditingAmbienceInput() {
     const active = this.element?.ownerDocument?.activeElement;
@@ -221,15 +190,15 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       && active.matches('[data-ss-music-search], [data-ss-music-new], [data-ss-music-name]'));
   }
 
-  /** True while the user is typing in a Studio folder/asset/URL field. */
-  _isEditingStudioInput() {
+  /** True while the user is typing in a Collection folder/asset/URL field. */
+  _isEditingCollectionInput() {
     const active = this.element?.ownerDocument?.activeElement;
     return Boolean(active && typeof active.matches === 'function'
       && active.matches('[data-ss-folder-new], [data-ss-folder-rename-input], [data-ss-asset-name], [data-ss-asset-tags], [data-ss-import-url]'));
   }
 
   _isEditingTextInput() {
-    return this._isEditingAmbienceInput() || this._isEditingMusicInput() || this._isEditingStudioInput();
+    return this._isEditingAmbienceInput() || this._isEditingMusicInput() || this._isEditingCollectionInput();
   }
 
   render(options = {}) {
@@ -280,8 +249,6 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       if (Number.isFinite(layout.consoleY)) this.options.position.top = layout.consoleY;
       if (Number.isFinite(layout.consoleWidth)) this.options.position.width = layout.consoleWidth;
       if (Number.isFinite(layout.consoleHeight)) this.options.position.height = layout.consoleHeight;
-      if (typeof layout.libraryCollapsed === 'boolean') this._libraryCollapsed = layout.libraryCollapsed;
-      if (typeof layout.monitorsCollapsed === 'boolean') this._monitorsCollapsed = layout.monitorsCollapsed;
       if (GRID_COLUMNS.includes(layout.gridColumns)) this._gridColumns = layout.gridColumns;
       if (TILE_SIZES.includes(layout.tileSize)) this._tileSize = layout.tileSize;
     }
@@ -323,8 +290,6 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     return JSON.stringify({
       mode: sessionState?.mode ?? 'soundstage',
       suspended: Boolean(sessionState?.suspended),
-      musicOverride: Boolean(sessionState?.musicOverride),
-      activeSoundscapeId: sessionState?.activeSoundscapeId ?? null,
       boardId: sessionState?.boardState?.activeBoardId ?? 'default',
       ambience: {
         activeMixId: layerState.activeMixId ?? null,
@@ -405,16 +370,6 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         }
       }
     }
-
-    const masterMuted = Boolean(mixer.mute);
-    const globalMuteButton = this.element.querySelector('[data-action="globalMute"]');
-    if (globalMuteButton) {
-      globalMuteButton.classList.toggle('active', masterMuted);
-      globalMuteButton.setAttribute('aria-pressed', masterMuted ? 'true' : 'false');
-      globalMuteButton.textContent = masterMuted
-        ? this._localize('SOUNDSTAGE.Unmute')
-        : this._localize('SOUNDSTAGE.Mute');
-    }
   }
 
   _layerGainState(layerId) {
@@ -452,9 +407,8 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     });
   }
 
-  /** Studio Mode is the preparation surface; Live Mode keeps structural editing behind explicit unlock. */
   _canEdit() {
-    return Boolean(game.user?.isGM && (this._uiMode === 'studio' || this._editUnlocked));
+    return Boolean(game.user?.isGM);
   }
 
   _currentBoardId() {
@@ -494,6 +448,9 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   set activeTab(tabId) {
     if (!TABS.some(t => t.id === tabId) || this._activeTab === tabId) return;
     this._activeTab = tabId;
+    this._selectedAssetId = null;
+    this._libraryOpen = false;
+    this._selectedButtonId = null;
     this._saveLayout();
     if (this.rendered) this.render();
   }
@@ -509,8 +466,6 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     const update = {
       ...layout,
       activeTab: this._activeTab,
-      libraryCollapsed: this._libraryCollapsed,
-      monitorsCollapsed: this._monitorsCollapsed,
       gridColumns: this._gridColumns,
       tileSize: this._tileSize
     };
@@ -543,19 +498,17 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       };
     });
 
-    const activeSoundscapeId = sessionState?.activeSoundscapeId ?? null;
-    const isStudio = this._uiMode === 'studio';
-    const isLive = !isStudio;
     const library = this.soundstage.library;
 
-    // Studio folder tree/navigation (same per-world catalog; read-only here).
+    // Collection folder tree/navigation (same per-world catalog; read-only here).
+    const libraryOpen = this._canEdit() && this._libraryOpen;
     const catalogFolders = catalog.folders ?? {};
-    if (isStudio && this._folderFilter && !catalogFolders[this._folderFilter]) {
+    if (this._folderFilter && !catalogFolders[this._folderFilter]) {
       this._folderFilter = null;
     }
-    const folderTree = library?.getFolderTree?.() ?? [];
+    const folderTree = libraryOpen ? library?.getFolderTree?.() ?? [] : [];
     const folderAssetCounts = new Map();
-    for (const asset of Object.values(catalog.assets ?? {})) {
+    for (const asset of Object.values(libraryOpen ? catalog.assets ?? {} : {})) {
       if (!asset?.folderId) continue;
       folderAssetCounts.set(asset.folderId, (folderAssetCounts.get(asset.folderId) ?? 0) + 1);
     }
@@ -567,7 +520,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
           name: node.name ?? node.id,
           parentId: node.parentId ?? null,
           depth,
-          selected: isStudio && this._folderFilter === node.id,
+          selected: this._folderFilter === node.id,
           count: folderAssetCounts.get(node.id) ?? 0
         });
         flattenFolders(node.children ?? [], depth + 1);
@@ -605,9 +558,9 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       activeByButton.set(voice.buttonId, list);
     }
 
-    const assetFavorites = new Set(library?.getFavorites?.() ?? []);
+    const assetFavorites = new Set(libraryOpen ? library?.getFavorites?.() : []);
     const buttonFavorites = new Set(library?.getButtonFavorites?.() ?? []);
-    const libraryTagOptions = (library?.getAllTags?.() ?? []).map((tag) => ({
+    const libraryTagOptions = (libraryOpen ? library?.getAllTags?.() ?? [] : []).map((tag) => ({
       id: tag,
       name: tag,
       selected: tag === this._assetTagFilter
@@ -617,13 +570,13 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       tags: this._assetTagFilter ? [this._assetTagFilter] : undefined,
       favoritesOnly: this._assetFavoritesOnly
     };
-    // Global search in Studio spans every channel/folder; folder and channel filters apply when browsing.
+    // Global search in Collection spans every channel/folder; folder and channel filters apply when browsing.
     const globalSearch = String(this._searchQuery ?? '').trim();
-    if (isStudio && !globalSearch) {
+    if (!globalSearch) {
       if (this._folderFilter) libraryQuery.folderId = this._folderFilter;
       if (this._assetCategoryFilter) libraryQuery.categories = [this._assetCategoryFilter];
     }
-    const libraryAssets = (library?.getAssets?.(libraryQuery) ?? []).map((asset) => {
+    const libraryAssets = (libraryOpen ? library?.getAssets?.(libraryQuery) ?? [] : []).map((asset) => {
       const folder = catalogFolders[asset.folderId] ?? null;
       return {
         id: asset.id,
@@ -643,7 +596,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       };
     });
 
-    const selectedAssetRaw = this._selectedAssetId
+    const selectedAssetRaw = libraryOpen && this._selectedAssetId
       ? (library?.getAsset?.(this._selectedAssetId) ?? null)
       : null;
     if (this._selectedAssetId && !selectedAssetRaw) this._selectedAssetId = null;
@@ -673,7 +626,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         referenceCount: references.length,
         hasReferences: references.length > 0,
         references: referenceLabels,
-        categoryOptions: STUDIO_CATEGORIES.map((category) => ({
+        categoryOptions: TABS.map((category) => ({
           id: category.id,
           name: this._localize(category.label),
           checked: categories.includes(category.id)
@@ -686,7 +639,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     }
     const categoryOptions = [
       { id: '', name: this._localize('SOUNDSTAGE.AllChannels'), selected: !this._assetCategoryFilter },
-      ...STUDIO_CATEGORIES.map((category) => ({
+      ...TABS.map((category) => ({
         id: category.id,
         name: this._localize(category.label),
         selected: this._assetCategoryFilter === category.id
@@ -953,60 +906,14 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     const mode = sessionState?.mode ?? 'soundstage';
     const isNative = mode === 'native';
     const suspended = Boolean(sessionState?.suspended);
-    const musicOverride = Boolean(sessionState?.musicOverride);
     const activeVoicesLabel = activeVoices.length
       ? this._format('SOUNDSTAGE.ActiveVoices', { count: activeVoices.length })
       : '';
     const statusKey = isNative
       ? 'SOUNDSTAGE.StatusNative'
-      : suspended
-        ? 'SOUNDSTAGE.StatusSuspended'
-        : 'SOUNDSTAGE.StatusReady';
+      : 'SOUNDSTAGE.StatusReady';
     const statusBase = this._localize(statusKey);
     const statusText = activeVoicesLabel ? `${statusBase} · ${activeVoicesLabel}` : statusBase;
-
-    const tabLabels = {
-      sfx: this._localize('SOUNDSTAGE.TabSfx'),
-      ambience: this._localize('SOUNDSTAGE.TabAmbience'),
-      music: this._localize('SOUNDSTAGE.TabMusic')
-    };
-    const monitors = [];
-    if (this._activeTab !== 'sfx') {
-      monitors.push({
-        id: 'sfx',
-        label: tabLabels.sfx,
-        icon: 'fa-solid fa-bolt',
-        hint: this._localize('SOUNDSTAGE.MonitorIdle'),
-        items: sfxButtons.filter((button) => button.playing).map((button) => ({ id: button.id, label: button.label }))
-      });
-    }
-    if (this._activeTab !== 'ambience') {
-      monitors.push({
-        id: 'ambience',
-        label: tabLabels.ambience,
-        icon: 'fa-solid fa-water',
-        hint: this._localize('SOUNDSTAGE.AmbienceMonitorEmpty'),
-        items: ambientLayers
-          .filter((layer) => layer.active || layer.loading || layer.playing || layer.transitioning)
-          .map((layer) => ({ id: layer.id, layerId: layer.id, label: layer.name, state: layer.state }))
-      });
-    }
-    if (this._activeTab !== 'music') {
-      monitors.push({
-        id: 'music',
-        label: tabLabels.music,
-        icon: 'fa-solid fa-music',
-        hint: this._localize('SOUNDSTAGE.MusicIdle'),
-        isMusic: true,
-        musicTrackLabel: currentMusicLabel,
-        musicPlaylistName: selectedMusicPlaylist?.name ?? '',
-        musicState,
-        musicPlaying: musicState === 'playing',
-        musicPaused: musicState === 'paused',
-        musicTimeText: `${formatTime(musicPosition)} / ${musicDuration > 0 ? formatTime(musicDuration) : '--:--'}`,
-        items: []
-      });
-    }
 
     return {
       tabs: TABS.map((tab) => ({ ...tab, label: this._localize(tab.label), active: tab.id === this._activeTab })),
@@ -1017,14 +924,6 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       mode,
       isNative,
       suspended,
-      musicOverride,
-      showAutoState: !isNative && !suspended && !musicOverride,
-      activeSoundscapeId,
-      soundscapes: Object.values(catalog.soundscapes ?? {}).map((soundscape) => ({
-        id: soundscape.id,
-        name: soundscape.name,
-        selected: soundscape.id === activeSoundscapeId
-      })),
       activeAmbientMixId,
       ambientMixes,
       selectedAmbientMix,
@@ -1036,8 +935,10 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       ambientStatusText,
       gmMixer,
       mixerChannels,
-      masterMuted: mixerChannels.find((channel) => channel.id === 'master')?.muted ?? false,
       boardId,
+      libraryOpen,
+      organizationOpen: this._organizationOpen,
+      foldersOpen: this._foldersOpen,
       libraryAssets,
       libraryTagOptions,
       libraryTagsEmpty: libraryTagOptions.length === 0,
@@ -1057,10 +958,6 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       activeVoicesLabel,
       statusText,
       searchQuery: this._searchQuery,
-      monitors,
-      // Auto-open an empty library so the import action stays discoverable.
-      libraryCollapsed: this._libraryCollapsed && libraryAssets.length > 0,
-      monitorsCollapsed: this._monitorsCollapsed,
       gridColumns: this._gridColumns,
       tileSize: this._tileSize,
       columnOptions: GRID_COLUMNS.map((value) => ({ value, selected: value === this._gridColumns })),
@@ -1092,13 +989,8 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       musicCurrentLabel: currentMusicLabel,
       musicPlaylistName: selectedMusicPlaylist?.name ?? '',
       musicNativePlaylists,
-      showMusicAdd: Boolean(showGridEdit && this._activeTab === 'music' && musicPlaylistId && selectedMusicPlaylist),
       showGridEdit,
-      editUnlocked: this._editUnlocked,
       userIsGM: Boolean(game.user?.isGM),
-      uiMode: this._uiMode,
-      isStudio,
-      isLive,
       folders,
       folderFilter: this._folderFilter ?? '',
       folderFilterName,
@@ -1124,12 +1016,6 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       const channel = input.dataset.channel;
       input.addEventListener('input', () => this._onMixerInput(input, channel));
       input.addEventListener('change', () => this._onMixerCommit(input, channel));
-    });
-
-    this.element.querySelectorAll('[data-action="soundscapeChange"]').forEach((select) => {
-      select.addEventListener('change', (event) => {
-        this._onSoundscapeChange(event, select.value);
-      });
     });
 
     this.element.querySelectorAll('[data-action="ambienceMixChange"]').forEach((select) => {
@@ -1284,7 +1170,25 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
 
     this._bindDragAndDrop();
     this._bindMusicDragAndDrop();
-    this._bindStudioInteractions();
+    this._bindCollectionInteractions();
+    const groups = this.element.querySelector(".ss-organization");
+    const folders = this.element.querySelector(".ss-collection details");
+    groups?.addEventListener("toggle", () => { this._organizationOpen = groups.open; });
+    folders?.addEventListener("toggle", () => { this._foldersOpen = folders.open; });
+    const menu = this.element.querySelector('[data-sfx-menu]');
+    if (menu) this.element.querySelectorAll('.ss-sfx-item').forEach(tile => {
+      tile.addEventListener('contextmenu', event => {
+        if (!this._canEdit()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        for (const button of menu.querySelectorAll('button')) button.dataset.buttonId = tile.dataset.buttonId;
+        menu.showPopover();
+        const view = menu.ownerDocument.defaultView;
+        menu.style.left = Math.max(0, Math.min(event.clientX, view.innerWidth - menu.offsetWidth)) + 'px';
+        menu.style.top = Math.max(0, Math.min(event.clientY, view.innerHeight - menu.offsetHeight)) + 'px';
+        menu.querySelector('button').focus();
+      });
+    });
   }
 
   _bindMusicDragAndDrop() {
@@ -1431,13 +1335,13 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   /**
-   * Studio Mode drag & drop: library assets can be dragged onto folder nodes to be organized, and
+   * Collection drag & drop: library assets can be dragged onto folder nodes to be organized, and
    * files/folders dropped on the library or on a folder node are imported into that target (R-05/R-06).
    */
-  _bindStudioInteractions() {
-    if (!this.element || this._uiMode !== 'studio') return;
+  _bindCollectionInteractions() {
+    if (!this.element || !this._canEdit()) return;
 
-    this.element.querySelectorAll('.ss-studio-asset[draggable="true"]').forEach((row) => {
+    this.element.querySelectorAll('.ss-asset-row[draggable="true"]').forEach((row) => {
       const assetId = row.dataset.assetId;
       row.addEventListener('dragstart', (event) => {
         if (!this._canEdit() || !assetId) {
@@ -1458,13 +1362,13 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     });
 
     this.element.querySelectorAll('[data-ss-folder-drop]').forEach((zone) => {
-      this._bindStudioDropZone(zone, zone.dataset?.folderId || null);
+      this._bindCollectionDropZone(zone, zone.dataset?.folderId || null);
     });
     const libraryZone = this.element.querySelector('[data-ss-library-drop]');
-    if (libraryZone) this._bindStudioDropZone(libraryZone, this._folderFilter || null);
+    if (libraryZone) this._bindCollectionDropZone(libraryZone, this._folderFilter || null);
   }
 
-  _bindStudioDropZone(zone, folderId) {
+  _bindCollectionDropZone(zone, folderId) {
     if (!zone?.addEventListener) return;
     const eventTypes = (event) => Array.from(event.dataTransfer?.types ?? []);
     zone.addEventListener('dragover', (event) => {
@@ -1605,9 +1509,10 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   async _onImportFiles(event, input) {
+    if (!this._canEdit()) return;
     const files = Array.from(input?.files ?? []);
     if (!files.length) return;
-    const folderId = this._uiMode === 'studio' ? (this._folderFilter || null) : null;
+    const folderId = this._folderFilter || null;
     try {
       const results = await this.soundstage.importManager.importFiles(files, folderId);
       this._recordImportResults(results);
@@ -1621,6 +1526,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   async _onImportFolder(event, input) {
+    if (!this._canEdit()) return;
     const files = Array.from(input?.files ?? []);
     if (!files.length) return;
     const folderId = this._folderFilter || null;
@@ -1657,19 +1563,6 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     } finally {
       if (this.rendered) this.render();
     }
-  }
-
-  async _onUiModeChange(event, mode) {
-    if (!['live', 'studio'].includes(mode) || mode === this._uiMode) return;
-    this._uiMode = mode;
-    this._selectedAssetId = null;
-    if (mode === 'studio') {
-      this._folderFilter = null;
-      this._assetCategoryFilter = '';
-    } else {
-      this._importResults = [];
-    }
-    if (this.rendered) this.render();
   }
 
   async _onAssetSelect(event, assetId) {
@@ -1745,6 +1638,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   async _onSfxAdd(event, assetId) {
+    if (!this._canEdit()) return;
     try {
       const result = await this.soundstage.importManager.addAssetToSoundboard(assetId);
       if (!result?.success) this._notify("warn", "SOUNDSTAGE.AddFailed", result?.error ?? "");
@@ -1781,10 +1675,15 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     if (this.rendered) this.render();
   }
 
-  async _onSfxSelect(event, buttonId) {
+  async _onSfxSelect(event, buttonId, field) {
     if (!this._canEdit() || !buttonId) return;
-    this._selectedButtonId = this._selectedButtonId === buttonId ? null : buttonId;
-    if (this.rendered) this.render();
+    this._selectedButtonId = !field && this._selectedButtonId === buttonId ? null : buttonId;
+    if (this.rendered) await this.render();
+    if (field === 'label' || field === 'icon') {
+      const input = this.element?.querySelector(`[data-ss-inspector-${field}]`);
+      input?.focus();
+      input?.select?.();
+    }
   }
 
   async _onSfxFavorite(event, buttonId) {
@@ -1839,6 +1738,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       const assetResult = await this.soundstage.importManager.updateAsset(selected.assetId, { tags });
       if (!assetResult?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', assetResult?.error ?? '');
     }
+    this._selectedButtonId = null;
     this._notify('info', 'SOUNDSTAGE.ButtonSaved');
     if (this.rendered) this.render();
     return result;
@@ -1961,14 +1861,6 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     await this._submit({ type: 'stopAll' });
   }
 
-  async _onReleaseSuspension() {
-    await this._submit({ type: 'releaseSuspension' });
-  }
-
-  async _onReleaseMusicOverride() {
-    await this._submit({ type: 'releaseMusicOverride' });
-  }
-
   async _onMuteToggle(event, channel) {
     const sessionState = this._currentSession();
     if (!sessionState) return;
@@ -2086,10 +1978,6 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     await this._flushMixerValue(channel, safeValue);
   }
 
-  async _onSoundscapeChange(event, soundscapeId) {
-    await this._submit({ type: 'applySoundscape', soundscapeId });
-  }
-
   async _onAmbienceMixChange(mixId) {
     if (!mixId) return;
     const result = await this._submit({ type: 'applyMix', mixId });
@@ -2190,7 +2078,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!this._canEdit() || !assetId) return;
     const result = await this.soundstage.importManager.createAmbientLayer(assetId);
     if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
-    else this._notify('info', 'SOUNDSTAGE.AmbienceLayerAdded', result.layer?.name ?? '');
+    else this._notify('info', 'SOUNDSTAGE.AmbientLayerAdded', result.layer?.name ?? '');
     if (this.rendered) this.render();
   }
 
@@ -2269,41 +2157,11 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     if (this.rendered) this.render();
   }
 
-  async _onAmbienceLibraryOpen() {
-    this._libraryCollapsed = false;
-    this._saveLayout();
-    if (this.rendered) this.render();
-  }
-
-  async _onEditUnlock() {
-    if (!game.user?.isGM) return;
-    this._editUnlocked = !this._editUnlocked;
-    if (!this._editUnlocked) {
-      this._selectedButtonId = null;
-      this._draggingButtonId = null;
-      this._dropTarget = null;
-      this._buttonSearch = '';
-      this._buttonGroupFilter = '';
-      this._buttonFavoritesOnly = false;
-      this._layerDragId = null;
-    }
-    if (this.rendered) this.render();
-  }
-
   async _onLibraryToggle() {
-    this._libraryCollapsed = !this._libraryCollapsed;
-    this._saveLayout();
-    if (this.rendered) this.render();
-  }
-
-  async _onMonitorsToggle() {
-    this._monitorsCollapsed = !this._monitorsCollapsed;
-    this._saveLayout();
-    if (this.rendered) this.render();
-  }
-
-  async _onGlobalMute(event) {
-    return this._onMuteToggle(event, 'master');
+    if (!this._canEdit()) return;
+    this._libraryOpen = !this._libraryOpen;
+    this._selectedAssetId = null;
+    if (this.rendered) await this.render();
   }
 
   async _onPlayMusic() {
