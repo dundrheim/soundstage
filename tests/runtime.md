@@ -113,6 +113,21 @@ node tests/e2e/soundstage.rf05.mjs
 - Cobre: operação bloqueada vs Edit desbloqueado; personalização (nome/ícone/imagem/cor/grupo/tags) com propagação ao catálogo do jogador; prévia GM exclusiva (1 voz local, 0 no player, player negado); favoritos e filtros (botão/asset/tag/busca/grupo); Drag & Drop + reordenação por teclado; parada coletiva por botão; remoção lógica de botão/asset com bloqueio por referência e verificação `HEAD` de que o arquivo físico permanece; persistência após recarga; screenshots `rf05-operation-900x600.png`, `rf05-edit-inspector-900x600.png`, `rf05-edit-720x520.png`.
 - Saída: JSON com `steps`, `shots`, `errors`, `persistence`; `exit=1` em falha/erro. Não comprova audibilidade física.
 
+## Studio Mode + biblioteca (RF09)
+
+Script reutilizável: `tests/e2e/soundstage.rf09.mjs` (GM em um contexto Playwright no mundo dev `echoes-test`).
+
+```bash
+node tests/e2e/soundstage.rf09.mjs
+# opcional: SOUNDSTAGE_GM, SOUNDSTAGE_PASSWORD, SOUNDSTAGE_URL,
+#           SOUNDSTAGE_PLAYWRIGHT, SOUNDSTAGE_HEADFUL=1
+```
+
+- Snapshots de catálogo e `userLayout` restaurados em `finally`; fixtures WAV e diretório recursivo (`rf09-tree-*/Weather-*/Storm-*`) gerados em `tmpdir`; playlist nativa temporária removida ao final.
+- Cobre: alternância para Studio sem submeter comandos nem criar/parar/pausar/reproduzir vozes; árvore de pastas (criar, aninhar, renomear, mover); upload múltiplo para a pasta selecionada; importação recursiva por `webkitdirectory` espelhando subpastas; Drag & Drop de arquivo via `DataTransfer` real; importação por URL direta (mesmo servidor) e falha individual de URL inválida; importação independente de playlist nativa com documento nativo intacto; edição de nome/tags/pasta/canais no Inspector; prévia GM isolada (1 voz `preview`, 0 coletivas); `+ SFX`/`+ Amb`/`+ Music`, criação de mix com vínculo de camada e criação de playlist pela biblioteca; referências exibidas e exclusão bloqueada; remoção de botão pelo Inspector de SFX preservando o asset; alternância Studio→Live→Studio com voz coletiva ativa usando o mesmo objeto de voz e `Sound.playing=true`; gate de edição do Live (`editUnlock`); screenshot `rf09-studio-1280x800.png` sem overflow horizontal.
+- Saída: JSON com `steps`, `shots`, `errors`, `failure`, `stepsSummary`; `exit=1` em falha ou erro de página/console.
+- Limite: verificação single-client; não comprova sincronização multicliente do Studio nem audibilidade física.
+
 ## Registro de resultado
 
 Preencher em `docs/evidence/E0.md` (status `Pending` · `Partial` · `Failed` · `Verified`, com causa). Não carimbar tolerâncias Q-11 sem decisão de produto.
