@@ -27,6 +27,7 @@ export class ImportManager {
    * @returns {Promise<Object[]>}
    */
   async importFiles(files, targetFolderId = null, options = {}) {
+    if (!game.user?.isGM) return files.map(file => ({ itemId: file.name, status: "failed", error: "Permission denied" }));
     const results = [];
     const catalog = this.worldStore.getCatalog();
     const uploadRoot = `worlds/${game.world?.id ?? "world"}/soundstage`;
@@ -175,6 +176,7 @@ export class ImportManager {
 
 
   async importUrl(url, options = {}) {
+    if (!game.user?.isGM) return { itemId: url, status: "failed", error: "Permission denied" };
     try {
       const parsed = new URL(url);
       if (!["http:", "https:"].includes(parsed.protocol)) {
@@ -227,6 +229,7 @@ export class ImportManager {
   }
 
   async importNativePlaylist(playlistId) {
+    if (!game.user?.isGM) return { itemId: playlistId, status: "failed", error: "Permission denied" };
     const nativePlaylist = game.playlists?.get(playlistId);
     if (!nativePlaylist) {
       return { itemId: playlistId, status: "failed", error: "Playlist not found" };

@@ -638,3 +638,17 @@ test("playlist CRUD/reorder is logical, validates order and keeps assets", async
   assert.equal((await importer.addPlaylistEntry(playlistId, a1)).error, "Permission denied");
   assert.equal((await importer.deletePlaylist(playlistId)).error, "Permission denied");
 });
+
+test("direct player imports fail before touching files, URLs or the catalog", async () => {
+  const { importer, store, uploaded, createdDirs } = await setup();
+  game.user = game.users.get("player1");
+  const before = structuredClone(store.getCatalog());
+  const results = await importer.processBatch([
+    { type: "files", files: [{ name: "rain.wav" }] },
+    { type: "url", url: "invalid" },
+    { type: "nativePlaylist", playlistId: "p1" }
+  ]);
+  assert.deepEqual(results.map(r => r.error), Array(3).fill("Permission denied"));
+  assert.equal(uploaded.length + createdDirs.length, 0);
+  assert.deepEqual(store.getCatalog(), before);
+});
