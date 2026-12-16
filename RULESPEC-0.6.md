@@ -18,4 +18,4 @@ A prioridade de [RF09](docs/decisions/2026-12-15-rf09-priority.md) e a exigênci
 
 A direção aprovada inclui Audio Browser flutuante e arrastar áudio aos canais. RF10 mantém caminhos compactos de transição. Ficam para as próximas etapas o navegador completo, a interação geral entre fontes e canais e os demais menus. A sequência do [roadmap](ROADMAP.md) é proposta.
 
-Q-01–12 seguem abertas no alcance residual. Q-10 perde o relock. Q-02 ainda afeta a retomada manual após Stop All. Q-05/07/08/11/12 seguem pertinentes a fila, autoridade, fontes, sincronização e falhas. O adiamento de automações não decide políticas de combate, cena ou override.
+Q-01–12 seguem abertas no alcance residual. Q-10 perde o relock. Q-02 foi resolvida para Music por Pam nesta sessão (15/12/2026), após reprodução em echoes-test. Play autorizado retoma apenas música após Stop All, mantendo suspensas as automações. Native continua bloqueando a reprodução do módulo. O tratamento da prévia segue aberto. Q-05/07/08/11/12 seguem pertinentes a fila, autoridade, fontes, sincronização e falhas. O adiamento de automações não decide políticas de combate, cena ou override.

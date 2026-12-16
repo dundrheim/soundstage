@@ -204,7 +204,8 @@ export const Soundstage = {
   /** Reconcile local music playback with the session transport snapshot. */
   _applyMusicState(state) {
     if (!this.musicManager || !state) return;
-    const suspended = Boolean(state.suspended) || state.mode === "native";
+    // Stop All suspends automation. Only a manual transport can play again (Q-02).
+    const suspended = state.mode === "native" || (Boolean(state.suspended) && state.transportState?.override !== true);
     const transportState = state.transportState && typeof state.transportState === "object"
       ? state.transportState
       : {};

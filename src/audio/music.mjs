@@ -716,7 +716,8 @@ export class MusicManager {
    */
   async stopAll() {
     await this._stopInternal(false);
-    this._queue = [];
+    this._currentEntryIndex = -1;
+    this._rebuildQueue();
     this._explicitQueue = [];
     this._checkpoint = null;
     this._notifyChange();

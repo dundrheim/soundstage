@@ -315,3 +315,26 @@ test("an imported track uses decoded duration without rewriting catalog metadata
   assert.equal(music.getTransportSnapshot().duration, 12.024);
   assert.equal(library.getAsset("a1").duration, null);
 });
+
+test("Stop All clears queued requests but keeps the playlist available for manual Play", async () => {
+  installFakeFoundry();
+  const music = new MusicManager(new AudioEngine(), makeLibrary());
+  await music.loadPlaylist("p1");
+  await music.play();
+  music.enqueueEntry("e3");
+  await music.stopAll();
+  assert.equal(music.getState().state, "stopped");
+  assert.equal((await music.play()).success, true);
+  assert.equal(music.getState().entryId, "e1");
+});
+
+test("only manual music can resume under automation suspension, never in Native", async () => {
+  installFakeFoundry();
+  const { Soundstage } = await import("../src/main.mjs");
+  const calls = [];
+  const musicManager = { async applySessionTransport(_, options) { calls.push(options.suspended); } };
+  for (const [mode, override] of [["soundstage", false], ["soundstage", true], ["native", true]]) {
+    Soundstage._applyMusicState.call({ musicManager }, { mode, suspended: true, transportState: { override } });
+  }
+  assert.deepEqual(calls, [true, false, true]);
+});
