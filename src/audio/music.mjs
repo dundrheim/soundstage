@@ -236,7 +236,7 @@ export class MusicManager {
 
       this._state = "playing";
       this._position = offset;
-      this._duration = clampDuration(asset.duration);
+      this._duration = clampDuration(voice.sound.duration) || clampDuration(asset.duration);
       if (options.paused) {
         await this.audioEngine.pause(voice.instanceId);
         this._state = "paused";

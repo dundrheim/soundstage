@@ -896,6 +896,8 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       const asset = library?.getAsset?.(entry.assetId);
       const label = entry.label ?? asset?.name ?? entry.id;
       const assetName = asset?.name ?? '';
+      const duration = entry.assetId === musicTransport.assetId && musicTransport.duration > 0
+        ? musicTransport.duration : asset?.duration;
       const haystack = `${label} ${assetName}`.toLowerCase();
       return {
         id: entry.id,
@@ -903,7 +905,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         assetId: entry.assetId,
         label,
         assetName,
-        durationText: formatTime(asset?.duration ?? 0),
+        durationText: Number.isFinite(duration) && duration > 0 ? formatTime(duration) : '--:--',
         current: entry.id === (musicTransport.entryId ?? null),
         index,
         canMoveUp: index > 0,

@@ -609,8 +609,8 @@ test("Music context projects playlists/tracks/queue and music actions submit ses
     createPlaylist: [], updatePlaylist: [], deletePlaylist: [], importNativePlaylist: []
   };
   const assets = {
-    a1: { id: "a1", name: "Intro", duration: 125, categories: ["music"], tags: [] },
-    a2: { id: "a2", name: "Chase", duration: 90, categories: ["music"], tags: [] },
+    a1: { id: "a1", name: "Intro", duration: null, categories: ["music"], tags: [] },
+    a2: { id: "a2", name: "Chase", duration: null, categories: ["music"], tags: [] },
     a3: { id: "a3", name: "Boss", duration: 60, categories: ["music"], tags: [] }
   };
   const catalog = {
@@ -691,6 +691,7 @@ test("Music context projects playlists/tracks/queue and music actions submit ses
   assert.equal(context.musicQueue[0].label, "Chase");
   assert.equal(context.musicTimeText, "0:15");
   assert.equal(context.musicDurationText, "2:05");
+  assert.deepEqual(context.musicEntries.map(e => e.durationText), ["2:05", "--:--"]);
   assert.equal(context.musicProgress, 12);
   assert.equal(context.musicPlaying, true);
   assert.equal(context.musicRepeat, "all");

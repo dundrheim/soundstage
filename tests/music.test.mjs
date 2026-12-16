@@ -298,3 +298,20 @@ test("end event emitted while Sound.stop runs cannot advance an explicit next tw
   assert.notEqual(music._currentVoice, firstVoice);
   assert.equal(engine.getActiveVoices().filter((voice) => voice.channel === "music").length, 1);
 });
+
+test("an imported track uses decoded duration without rewriting catalog metadata", async () => {
+  installFakeFoundry();
+  const library = makeLibrary();
+  library.getAsset("a1").duration = null;
+  const create = game.audio.create;
+  game.audio.create = options => {
+    const sound = create(options);
+    sound.load = async () => { sound.duration = 12.024; };
+    return sound;
+  };
+  const music = new MusicManager(new AudioEngine(), library);
+  await music.loadPlaylist("p1");
+  assert.equal((await music.play()).success, true);
+  assert.equal(music.getTransportSnapshot().duration, 12.024);
+  assert.equal(library.getAsset("a1").duration, null);
+});
