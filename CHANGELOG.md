@@ -204,3 +204,9 @@ Sem release.
 - **Pendências de QA:** regressão E2E ampla/multicliente, audibilidade física, responsividade/acabamento fino do painel de pastas em larguras estreitas (Q-10), empilhamento de caminhos `webkitdirectory` com múltiplos níveis, política de arquivos físicos órfãos (Q-08). RF08 (Soundscapes & automações) e mini-player não avançados.
 
 Sem release.
+
+## 16/12/2026 · RF10 · Simplification & Stability
+
+- Console única com controles de canal, coleção temporária e edição contextual de SFX. Retirados Studio/Live, desbloqueio visual, monitores e execução automática de Soundscapes. Dados v1 preservados.
+- Music reconhece a duração após a carga. Play manual autorizado funciona depois de Stop All sem liberar automações. Importações diretas verificam GM.
+- [Decisões da 0.6 candidata](RULESPEC-0.6.md) e [evidência incremental](DESIGN_HANDOFF.md). RF08 continua adiado.
