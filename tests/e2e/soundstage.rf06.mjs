@@ -2,11 +2,11 @@
 /**
  * Soundstage RF06 — Ambience channel complete (reusable E2E, GM + Player contexts).
  *
- * Covers layer creation from library, Ambient Mix CRUD/edit/save with Edit Mode gating,
+ * Covers layer creation from library, Ambient Mix CRUD/edit/save with GM checks,
  * simultaneous loops, per-layer toggle/fluid gain, shared-layer preservation, rapid mix
  * switches, Stop All during transitions, late join/reconnect, GM-only exclusive preview,
  * unauthorized command rejection, temporary operational changes with explicit save,
- * compact monitor control, reload persistence and screenshot capture.
+ * compact tab continuity, reload persistence and screenshot capture.
  *
  * Run:  node tests/e2e/soundstage.rf06.mjs
  * Env:  SOUNDSTAGE_URL, SOUNDSTAGE_GM, SOUNDSTAGE_PLAYER, SOUNDSTAGE_PASSWORD,
@@ -128,13 +128,10 @@ async function setConsoleSize(page, width, height) {
 }
 
 async function ensureLibraryOpen(page, open = true) {
-  const collapsed = await page.locator("#soundstage-console .ss-library").evaluate((el) => el.classList.contains("collapsed")).catch(() => false);
-  if (open && collapsed) {
-    await page.locator('#soundstage-console .ss-panel-header [data-action="libraryToggle"]').click();
-    await page.waitForTimeout(200);
-  } else if (!open && !collapsed) {
-    await page.locator('#soundstage-console .ss-panel-header [data-action="libraryToggle"]').click();
-    await page.waitForTimeout(150);
+  const panel = page.locator("#soundstage-console [data-library-panel]");
+  if (await panel.isVisible() !== open) {
+    await page.locator('#soundstage-console .ss-brandbar [data-action="libraryToggle"]').click();
+    await panel.waitFor({ state: open ? "visible" : "detached" });
   }
 }
 
@@ -364,7 +361,7 @@ try {
     };
   });
 
-  await step("import synthetic fixtures, inspect Ambience UI, unlock Edit Mode and create layers from library", async () => {
+  await step("import synthetic fixtures, inspect Ambience UI, create layers from library", async () => {
     await setConsoleSize(gm.page, 900, 600);
     await gm.page.locator('#soundstage-console [data-action="tabChange"][data-tab="ambience"]').click();
     await gm.page.waitForFunction(() => globalThis.Soundstage.consoleUI.activeTab === "ambience");
@@ -382,11 +379,9 @@ try {
     assert.equal(uiBefore.tab, true);
     assert.equal(uiBefore.mixSelect, true);
     assert.equal(uiBefore.transition, true);
-    assert.equal(uiBefore.editControls, 0, "structural mix editing must stay hidden while Edit Mode is locked");
+    assert.equal(uiBefore.editControls, 1, "GM can edit mixes directly");
     assert.equal(uiBefore.accent.toLowerCase(), "#38cdbb");
 
-    await gm.page.locator('#soundstage-console [data-action="editUnlock"]').click();
-    await gm.page.waitForFunction(() => globalThis.Soundstage.consoleUI._editUnlocked === true);
     await gm.page.waitForFunction(() => Boolean(document.querySelector('#soundstage-console [data-action="ambienceMixCreate"]')));
     await ensureLibraryOpen(gm.page, true);
 
@@ -597,10 +592,7 @@ try {
     assert.equal(stoppedPlayer.ambienceVoices.length, 0, "no late player voice after Stop All");
     assert.equal(stoppedGm.stopEpoch, before.stopEpoch + 1);
 
-    await gm.page.evaluate(() => globalThis.Soundstage.sessionCoordinator.submitCommand({ type: "releaseSuspension" }));
-    await gm.page.waitForFunction(() => globalThis.Soundstage.sessionCoordinator.getSessionState()?.suspended === false);
-    await player.page.waitForFunction(() => globalThis.Soundstage.sessionCoordinator.getSessionState()?.suspended === false);
-    return { stopEpoch: stoppedGm.stopEpoch, suspended: false };
+    return { stopEpoch: stoppedGm.stopEpoch, suspended: true };
   });
 
 
@@ -702,7 +694,7 @@ try {
     return { attempts };
   });
 
-  await step("operational changes stay temporary until explicit Save to mix, then rename and monitor control work", async () => {
+  await step("operational changes stay temporary until explicit Save to mix, then rename and tab continuity work", async () => {
     const initial = await ambienceSnapshot(gm.page);
     assert.ok(Math.abs(initial.catalog.mixes[mixIds.camp].links[layers.rain].gain - 1) < 0.001,
       "saved mix starts with its persisted value");
@@ -741,11 +733,9 @@ try {
 
     await gm.page.locator('#soundstage-console [data-action="tabChange"][data-tab="sfx"]').click();
     await gm.page.waitForFunction(() => globalThis.Soundstage.consoleUI.activeTab === "sfx");
-    await gm.page.waitForFunction(({ rain, fire }) => {
-      const items = [...document.querySelectorAll("#soundstage-console .ss-monitor.ambience .ss-monitor-item")];
-      return items.length === 2 && items.some((el) => el.querySelector(`[data-layer-id="${rain}"]`)) && items.some((el) => el.querySelector(`[data-layer-id="${fire}"]`));
-    }, { rain: layers.rain, fire: layers.fire });
-    await gm.page.locator(`#soundstage-console .ss-monitor.ambience [data-action="ambienceToggle"][data-layer-id="${layers.rain}"]`).click();
+    await waitLayers(gm.page, [layers.rain, layers.fire]);
+    await gm.page.locator('#soundstage-console [data-tab="ambience"]').click();
+    await toggleLayerViaUi(gm.page, layers.rain);
     await waitLayers(gm.page, [layers.fire]);
     await waitLayers(player.page, [layers.fire]);
     await waitEngineAmbience(gm.page, [fixtures.fire.assetId]);
@@ -819,10 +809,8 @@ try {
     await waitEngineAmbience(gm.page, [fixtures.rain.assetId, fixtures.fire.assetId]);
     await waitEngineAmbience(player.page, [fixtures.rain.assetId, fixtures.fire.assetId]);
 
-    await gm.page.locator('#soundstage-console [data-action="editUnlock"]').click();
-    await gm.page.waitForFunction(() => globalThis.Soundstage.consoleUI._editUnlocked === true);
     await ensureLibraryOpen(gm.page, false);
-    await shot(gm.page, "rf06-ambience-900x600.png");
+    await shot(gm.page, "rf10-layers-900x600.png");
     return { persistedUi, persistedGain };
   });
 

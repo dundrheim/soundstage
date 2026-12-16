@@ -1,3 +1,16 @@
+# RF10 · Simplification & Stability · SS-FUNC-001 0.6
+
+Em `echoes-test` com GM e jogador de desenvolvimento, conferir `game.ready`, build, módulo ativo e catálogo inicial. Usar arquivos sintéticos e comparar catálogo e layout com o estado inicial após restaurar. Não apagar arquivos. Os ensaios de upload deixam mídia sintética no diretório de teste.
+
+1. Abrir a janela. Conferir três abas, ausência de monitores/modos/Director e acesso permanente ao mixer e à parada.
+2. GM abre Adicionar áudio. Verificar pasta, upload, URL, prévia e edição pelo nome. Criar playlist e adicionar faixa com + Music. Conferir o locator persistido, HTTP, duração de Sound, transporte e relógio. Testar Play após Stop All sem reativar automações. Comparar com playlist nativa temporária. A suíte adaptada de coleção é `node tests/e2e/soundstage.rf09.mjs`.
+3. Clicar com o botão direito em SFX, renomear, trocar ícone e salvar. Disparar durante dois loops de Ambience. Comparar IDs de voz antes e depois de trocar abas. Variar o fader, conferir valor remoto e ausência de interrupções. Stop All deve deixar ambos os clientes sem vozes.
+4. Negar exclusão direta pelo jogador. Excluir o botão como GM, verificar recurso e arquivo. Recolher erros, captura da janela e resultados. Registrar escuta humana separadamente.
+
+RF10 substitui nas suítes as expectativas de Studio/Live, desbloqueio, monitores e liberação automática pelos controles diretos, autorização GM, abertura sob demanda e continuidade de áudio. Os identificadores RF05/06/09 indicam origem da cobertura. Consultar [retorno atual](../DESIGN_HANDOFF.md) para execuções efetivas.
+
+## Roteiros históricos até RF09
+
 # Roteiro de runtime — E0 (F1–F5)
 
 **Estado:** pendente de execução. Requer login GM em mundo de desenvolvimento autorizado (hoje `echoes-test`, Foundry 14.371).

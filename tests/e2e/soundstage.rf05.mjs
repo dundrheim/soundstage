@@ -130,13 +130,10 @@ async function setConsoleSize(page, width, height) {
 }
 
 async function ensureLibraryOpen(page, open = true) {
-  const collapsed = await page.locator("#soundstage-console .ss-library").evaluate((el) => el.classList.contains("collapsed")).catch(() => false);
-  if (open && collapsed) {
-    await page.locator('#soundstage-console .ss-panel-header [data-action="libraryToggle"]').click();
-    await page.waitForTimeout(200);
-  } else if (!open && !collapsed) {
-    await page.locator('#soundstage-console .ss-panel-header [data-action="libraryToggle"]').click();
-    await page.waitForTimeout(150);
+  const panel = page.locator("#soundstage-console [data-library-panel]");
+  if (await panel.isVisible() !== open) {
+    await page.locator('#soundstage-console .ss-brandbar [data-action="libraryToggle"]').click();
+    await panel.waitFor({ state: open ? "visible" : "detached" });
   }
 }
 
@@ -265,20 +262,18 @@ try {
     return state;
   });
 
-  await step("locked Live mode hides structural edit affordances and keeps operation available", async () => {
+  await step("GM has direct editing and playback", async () => {
     await setConsoleSize(gm.page, 900, 600);
     const state = await gm.page.evaluate(() => ({
-      editUnlocked: globalThis.Soundstage.consoleUI._editUnlocked,
       inspector: Boolean(document.querySelector("#soundstage-console [data-inspector]")),
       editButtons: document.querySelectorAll("#soundstage-console .ss-sfx-edit-btn").length,
       draggable: document.querySelectorAll('#soundstage-console .ss-sfx-item[draggable="true"]').length,
       saveButton: Boolean(document.querySelector('#soundstage-console [data-action="sfxSave"]')),
       triggerButton: Boolean(document.querySelector('#soundstage-console .ss-sfx-btn'))
     }));
-    assert.equal(state.editUnlocked, false);
     assert.equal(state.inspector, false);
-    assert.equal(state.editButtons, 0);
-    assert.equal(state.draggable, 0);
+    assert.ok(state.editButtons >= 2);
+    assert.ok(state.draggable >= 2);
     assert.equal(state.saveButton, false);
     assert.equal(state.triggerButton, true);
 
@@ -307,9 +302,8 @@ try {
     return { ...state, tile, collectiveStop: { gm: 0, player: 0 } };
   });
 
-  await step("unlock Live edit and create organization group", async () => {
-    await gm.page.locator('#soundstage-console [data-action="editUnlock"]').click();
-    await gm.page.waitForFunction(() => globalThis.Soundstage.consoleUI._editUnlocked === true && document.querySelector("#soundstage-console .ss-edit-bar"));
+  await step("open organization controls and create organization group", async () => {
+    await gm.page.locator(".ss-organization summary").click();
     await gm.page.waitForFunction(() => document.querySelectorAll("#soundstage-console .ss-sfx-edit-btn").length >= 2);
     const draggable = await gm.page.locator('#soundstage-console .ss-sfx-item[draggable="true"]').count();
     assert.ok(draggable >= 2, `expected draggable tiles, got ${draggable}`);
@@ -371,8 +365,8 @@ try {
     assert.equal(dom.label, fixtureConfig.label);
     assert.equal(dom.imgSrc, "icons/svg/aura.svg");
     assert.equal(dom.accent.toLowerCase(), fixtureConfig.color);
-    assert.equal(dom.selected, true);
-    assert.equal(dom.inspectorLabel, fixtureConfig.label);
+    assert.equal(dom.selected, false);
+    assert.equal(dom.inspectorLabel, "");
     return { catalogSyncedToPlayer: true, playerAssetTags, dom };
   });
 
@@ -396,7 +390,8 @@ try {
     assert.equal(afterPreviewPlayer.stopEpoch, beforePlayer.stopEpoch);
     const previewTilePlaying = await gm.page.locator("#soundstage-console .ss-sfx-btn.playing").count();
     assert.equal(previewTilePlaying, 0, "preview must not look like collective playback");
-
+    await ensureLibraryOpen(gm.page, false);
+    await gm.page.locator(`#soundstage-console .ss-sfx-edit-btn[data-button-id="${alpha.buttonId}"]`).click();
     await gm.page.locator(`#soundstage-console [data-action="sfxPreview"][data-button-id="${alpha.buttonId}"]`).first().click();
     await gm.page.waitForFunction(({ id }) => globalThis.Soundstage.sfxManager.getActiveVoices().some((v) => v.origin === "preview" && v.buttonId === id && globalThis.Soundstage.audioEngine.getVoice(v.instanceId)?.state === "playing"), { id: alpha.buttonId });
     const exclusive = await snapshot(gm.page);
@@ -425,7 +420,7 @@ try {
     await ensureLibraryOpen(gm.page, true);
     await gm.page.locator(`#soundstage-console [data-action="assetFavorite"][data-asset-id="${beta.assetId}"]`).click();
     await waitCatalog(gm.page, ({ id }) => (game.settings.get("soundstage", "userFavorites") ?? []).includes(id), { id: beta.assetId });
-
+    await ensureLibraryOpen(gm.page, false);
     await gm.page.locator('#soundstage-console [data-action="sfxFavoriteFilter"]').click();
     await gm.page.waitForFunction(({ id }) => {
       const items = [...document.querySelectorAll("#soundstage-console .ss-sfx-item")];
@@ -439,7 +434,7 @@ try {
     assert.equal(favButtonState.pressed, "true");
     await gm.page.locator('#soundstage-console [data-action="sfxFavoriteFilter"]').click();
     await gm.page.waitForFunction(() => document.querySelectorAll("#soundstage-console .ss-sfx-item").length >= 2);
-
+    await ensureLibraryOpen(gm.page, true);
     await gm.page.locator('#soundstage-console [data-action="assetFavoritesFilter"]').click();
     await gm.page.waitForFunction(({ id }) => {
       const rows = [...document.querySelectorAll("#soundstage-console .ss-asset-row")];
@@ -460,6 +455,7 @@ try {
   });
 
   await step("search, group filter and tag filter organize buttons and library", async () => {
+    await ensureLibraryOpen(gm.page, false);
     const alpha = fixtures.alpha;
     const fixtureConfig = FIXTURES.find((f) => f.key === "alpha");
 
@@ -493,7 +489,7 @@ try {
   });
 
   await step("Drag & Drop and keyboard move reorder buttons and persist the board order", async () => {
-    const before = await snapshot(gm.page);
+    await ensureLibraryOpen(gm.page, false);
     assert.ok(before.buttonIds.length >= 2);
     const firstId = before.buttonIds[0];
     const secondId = before.buttonIds[1];
@@ -544,15 +540,15 @@ try {
     const fileBefore = betaLocator ? await headOk(betaLocator) : null;
 
     // Referenced asset deletion is blocked and the asset stays in the catalog.
-    await gm.page.locator(`#soundstage-console [data-action="assetDelete"][data-asset-id="${alpha.assetId}"]`).click();
+    assert.ok(await gm.page.locator(`#soundstage-console [data-action="assetDelete"][data-asset-id="${alpha.assetId}"]`).isDisabled());
     await gm.page.waitForTimeout(400);
     const stillReferenced = await gm.page.evaluate(({ assetId }) => Boolean(game.settings.get("soundstage", "catalog").assets[assetId]), { assetId: alpha.assetId });
     assert.equal(stillReferenced, true);
 
-    // Remove beta button through Inspector; asset and physical file must remain.
+    await ensureLibraryOpen(gm.page, false);
     await gm.page.locator(`#soundstage-console .ss-sfx-edit-btn[data-button-id="${beta.buttonId}"]`).click();
     await gm.page.waitForFunction(({ id }) => globalThis.Soundstage.consoleUI._selectedButtonId === id && Boolean(document.querySelector("#soundstage-console [data-inspector]")), { id: beta.buttonId });
-    await gm.page.locator('#soundstage-console [data-action="sfxDelete"]').click();
+    await gm.page.locator('#soundstage-console [data-inspector] [data-action="sfxDelete"]').click();
     await waitCatalog(gm.page, ({ buttonId, assetId }) => {
       const c = game.settings.get("soundstage", "catalog");
       return !c.sfxButtons?.[buttonId] && Boolean(c.assets?.[assetId]);
@@ -583,7 +579,7 @@ try {
     return { stillReferenced, betaLocator, fileBefore, fileAfterButton, fileAfterAsset, syncPlayer };
   });
 
-  await step("reload persists personalization/order/favorites and edit unlocks only explicitly", async () => {
+  await step("reload persists personalization/order/favorites and keeps GM editing available", async () => {
     const alpha = fixtures.alpha;
     const beforeReload = await snapshot(gm.page);
     const expectedOrder = [...beforeReload.buttonIds];
@@ -597,13 +593,11 @@ try {
     await ensureLibraryOpen(gm.page, false);
 
     const lockedAfterReload = await gm.page.evaluate(() => ({
-      editUnlocked: globalThis.Soundstage.consoleUI._editUnlocked,
       inspector: Boolean(document.querySelector("#soundstage-console [data-inspector]")),
       draggable: document.querySelectorAll('#soundstage-console .ss-sfx-item[draggable="true"]').length
     }));
-    assert.equal(lockedAfterReload.editUnlocked, false);
     assert.equal(lockedAfterReload.inspector, false);
-    assert.equal(lockedAfterReload.draggable, 0);
+    assert.ok(lockedAfterReload.draggable > 0);
 
     const persisted = await gm.page.evaluate(({ id, assetId }) => {
       const catalog = game.settings.get("soundstage", "catalog");
@@ -648,18 +642,15 @@ try {
     await gm.page.waitForFunction(({ id }) => (globalThis.Soundstage.sfxManager.getActiveVoices().filter((v) => v.buttonId === id && v.origin === "collective" && globalThis.Soundstage.audioEngine.getVoice(v.instanceId)?.state === "playing").length >= 1), { id: alpha.buttonId });
     await gm.page.locator(`.ss-sfx-item[data-button-id="${alpha.buttonId}"] .ss-sfx-btn`).click();
     await gm.page.waitForFunction(({ id }) => (globalThis.Soundstage.sfxManager.getActiveVoices().filter((v) => v.buttonId === id && v.origin === "collective" && globalThis.Soundstage.audioEngine.getVoice(v.instanceId)?.state === "playing").length >= 2), { id: alpha.buttonId });
-    await shot(gm.page, "rf05-operation-900x600.png");
+    await shot(gm.page, "rf10-operation-900x600.png");
     await gm.page.locator(`.ss-sfx-stop[data-button-id="${alpha.buttonId}"]`).click();
     await gm.page.waitForFunction(() => globalThis.Soundstage.sfxManager.getActiveVoices().length === 0);
 
     // Edit screenshot with Inspector + library open.
-    await gm.page.locator('#soundstage-console [data-action="editUnlock"]').click();
-    await gm.page.waitForFunction(() => globalThis.Soundstage.consoleUI._editUnlocked === true);
     await gm.page.locator(`#soundstage-console .ss-sfx-edit-btn[data-button-id="${alpha.buttonId}"]`).click();
     await gm.page.waitForFunction(({ id }) => globalThis.Soundstage.consoleUI._selectedButtonId === id && Boolean(document.querySelector("#soundstage-console [data-inspector]")), { id: alpha.buttonId });
-    await ensureLibraryOpen(gm.page, true);
     await setConsoleSize(gm.page, 900, 600);
-    await shot(gm.page, "rf05-edit-inspector-900x600.png");
+    await shot(gm.page, "rf10-edit-inspector-900x600.png");
 
     await setConsoleSize(gm.page, 720, 520);
     const layout720 = await gm.page.evaluate(() => {
@@ -682,7 +673,7 @@ try {
     assert.equal(layout720.overflow.document, false);
     assert.equal(layout720.overflow.application, false);
     assert.equal(layout720.overflow.wrapper, false);
-    await shot(gm.page, "rf05-edit-720x520.png");
+    await shot(gm.page, "rf10-edit-720x520.png");
     await setConsoleSize(gm.page, 900, 600);
     return { layout720, shots: results.shots.slice() };
   });

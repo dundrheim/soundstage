@@ -10,7 +10,7 @@
  *   - empty catalog (temporary, restored afterwards)
  *   - demo SFX content (idle and playing)
  *   - 900x600, 720x520 and an expanded window (1100x700)
- *   - library/monitors collapsed
+ *   - collection closed
  * Also asserts no horizontal overflow, tabs legible inside the tab bar and Stop All visible.
  * Catalog is restored to its previous value in finally; no campaign data is touched.
  */
@@ -115,7 +115,7 @@ async function collectMetrics() {
     });
     const stop = win.querySelector(".ss-stop-all").getBoundingClientRect();
     const wr = win.getBoundingClientRect();
-    const library = win.querySelector(".ss-library");
+    const library = win.querySelector("[data-library-panel]");
     const monitors = win.querySelector(".ss-monitors");
     const content = win.querySelector(".ss-tab-panel:not([hidden]) .ss-content");
     const tile = content?.querySelector(".ss-sfx-item");
@@ -130,8 +130,8 @@ async function collectMetrics() {
       tabs,
       firstTileFullyVisible,
       stopAllVisible: stop.width > 0 && stop.height > 0 && stop.right <= wr.right + 1 && stop.bottom <= wr.bottom + 1,
-      libraryCollapsed: library.classList.contains("collapsed"),
-      monitorsHidden: win.querySelector(".ss-body").classList.contains("no-monitors") || getComputedStyle(monitors).display === "none",
+      libraryCollapsed: !library,
+      monitorsHidden: !monitors,
       overflow: {
         document: document.documentElement.scrollWidth > document.documentElement.clientWidth,
         application: win.scrollWidth > win.clientWidth,
@@ -165,8 +165,6 @@ try {
     await game.settings.set("soundstage", "userLayout", {
       ...layout,
       activeTab: "sfx",
-      libraryCollapsed: true,
-      monitorsCollapsed: false,
       gridColumns: 4,
       tileSize: "md"
     });
@@ -196,8 +194,8 @@ try {
   results.metrics.empty900 = await collectMetrics();
   assert.ok(results.metrics.empty900.tabs.every((t) => t.inside), "tabs clipped in empty state");
   assert.ok(results.metrics.empty900.stopAllVisible, "Stop All hidden in empty state");
-  assert.equal(results.metrics.empty900.libraryCollapsed, false, "empty library should auto-open for import");
-  await shot("rf03-empty-900x600.png");
+  assert.equal(results.metrics.empty900.libraryCollapsed, true);
+  await shot("rf10-empty-900x600.png");
 
   // 2. Restore catalog and reload.
   await page.evaluate(async (snapshot) => { await game.settings.set("soundstage", "catalog", snapshot); }, originalCatalog);
@@ -214,7 +212,7 @@ try {
   assert.equal(results.metrics.content900.overflow.wrapper, false);
   assert.equal(results.metrics.content900.libraryCollapsed, true);
   assert.equal(results.metrics.content900.firstTileFullyVisible, true, "first SFX tile clipped at 900x600");
-  await shot("rf03-content-900x600.png");
+  await shot("rf10-content-900x600.png");
 
   const sfxButtons = await page.locator("#soundstage-console .ss-sfx-btn").count();
   if (sfxButtons > 0) {
@@ -228,29 +226,26 @@ try {
         && Boolean(document.querySelector("#soundstage-console .ss-sfx-btn.playing"));
     }, null, { timeout: 8000 });
     await page.waitForTimeout(200);
-    await shot("rf03-content-active-900x600.png");
+    await shot("rf10-content-active-900x600.png");
     await page.locator("#soundstage-console .ss-stop-all").click().catch(() => {});
     await page.waitForTimeout(300);
-    await page.locator('#soundstage-console [data-action="releaseSuspension"]').click().catch(() => {});
     await page.waitForTimeout(250);
   }
 
-  // 4. Library expanded, then panel collapse toggles (functional controls).
-  await page.locator('#soundstage-console .ss-panel-header [data-action="libraryToggle"]').click();
+  // 4. Collection open and closed (functional controls).
+  await page.locator('#soundstage-console .ss-brandbar [data-action="libraryToggle"]').click();
   await page.waitForTimeout(250);
   const libraryOpen = await collectMetrics();
   assert.equal(libraryOpen.libraryCollapsed, false);
   assert.ok(libraryOpen.stopAllVisible, "Stop All hidden with library open");
-  await shot("rf03-library-open-900x600.png");
-  await page.locator('#soundstage-console .ss-panel-header [data-action="libraryToggle"]').click();
+  await shot("rf10-library-open-900x600.png");
+  await page.locator('#soundstage-console .ss-brandbar [data-action="libraryToggle"]').click();
   await page.waitForTimeout(200);
-  await page.locator('#soundstage-console .ss-monitors-head [data-action="monitorsToggle"]').click();
   await page.waitForTimeout(250);
   results.metrics.collapsed900 = await collectMetrics();
   assert.equal(results.metrics.collapsed900.monitorsHidden, true);
-  assert.ok(results.metrics.collapsed900.stopAllVisible, "Stop All hidden with collapsed monitors");
-  await shot("rf03-collapsed-900x600.png");
-  await page.locator('#soundstage-console .ss-tools [data-action="monitorsToggle"]').click();
+  assert.ok(results.metrics.collapsed900.stopAllVisible, "Stop All hidden without monitors");
+  await shot("rf10-collapsed-900x600.png");
   await page.waitForTimeout(250);
 
   // 5. 720x520.
@@ -262,7 +257,7 @@ try {
   assert.equal(results.metrics.content720.overflow.application, false);
   assert.equal(results.metrics.content720.overflow.wrapper, false);
   assert.equal(results.metrics.content720.firstTileFullyVisible, true, "first SFX tile clipped at 720x520");
-  await shot("rf03-content-720x520.png");
+  await shot("rf10-content-720x520.png");
 
   // 6. Expanded window.
   await setSize(1100, 700);
@@ -272,7 +267,7 @@ try {
   assert.equal(results.metrics.contentExpanded.overflow.application, false);
   assert.equal(results.metrics.contentExpanded.overflow.wrapper, false);
   assert.equal(results.metrics.contentExpanded.firstTileFullyVisible, true, "first SFX tile clipped in expanded window");
-  await shot("rf03-content-expanded-1100x700.png");
+  await shot("rf10-content-expanded-1100x700.png");
 
   await setSize(900, 600);
   results.ok = true;

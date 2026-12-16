@@ -202,15 +202,6 @@ async function openConsole(page) {
   await page.waitForTimeout(200);
 }
 
-async function ensureLibraryOpen(page) {
-  const collapsed = await page.locator("#soundstage-console .ss-library")
-    .evaluate((el) => el.classList.contains("collapsed"))
-    .catch(() => false);
-  if (collapsed) {
-    await page.locator('#soundstage-console .ss-panel-header [data-action="libraryToggle"]').click();
-    await page.waitForTimeout(150);
-  }
-}
 
 async function ensureFixtureButton(gmPage, wavPath) {
   return gmPage.evaluate(async ({ name, bytes }) => {
@@ -340,10 +331,6 @@ async function writePolicy(gmPage, policy) {
 async function stopAllVoicesBoth(gmPage, playerPage) {
   await gmPage.evaluate(async () => {
     await globalThis.Soundstage.sfxManager.stopAll();
-    const state = globalThis.Soundstage.sessionCoordinator.getSessionState();
-    if (state?.suspended) {
-      await globalThis.Soundstage.sessionCoordinator.submitCommand({ type: "releaseSuspension" });
-    }
   }).catch(() => {});
   await playerPage.evaluate(async () => {
     await globalThis.Soundstage.sfxManager.stopAll();
@@ -690,11 +677,6 @@ try {
     assert.equal(afterStale.voices.length, 0, "stale impulse played on player");
     assert.equal((await sessionSnapshot(gm.page)).voices.length, 0);
 
-    await gm.page.locator('#soundstage-console [data-action="releaseSuspension"]').click({ timeout: 8000 });
-    await waitSession(gm.page, () => globalThis.Soundstage.sessionCoordinator.getSessionState()?.suspended === false);
-    await waitSession(player.page, () => globalThis.Soundstage.sessionCoordinator.getSessionState()?.suspended === false);
-    const releaseMs = await measurePortraitLatency(gm.page, player.page, { kind: "suspended", value: false });
-    addSample("portraitReleaseSuspensionGmBroadcastToPlayerMs", releaseMs);
     return {
       stopMs,
       oldEpoch,
@@ -1045,7 +1027,6 @@ try {
         const coord = globalThis.Soundstage?.sessionCoordinator;
         if (coord?.isCoordinator?.()) {
           await coord.submitCommand({ type: "setMixerState", gmMixerState: { master: 1, sfx: 1, ambience: 1, music: 1, mute: false } });
-          if (coord.getSessionState()?.suspended) await coord.submitCommand({ type: "releaseSuspension" });
         }
       }).catch(() => {});
       if (originalPolicy) {

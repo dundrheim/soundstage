@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Soundstage RF09 — Studio Mode + Library completion (reusable E2E, real Foundry).
+ * Soundstage RF09 — on-demand collection + Library completion (reusable E2E, real Foundry).
  * Run:  node tests/e2e/soundstage.rf09.mjs
  * Env:  SOUNDSTAGE_URL, SOUNDSTAGE_GM, SOUNDSTAGE_PASSWORD, SOUNDSTAGE_PLAYWRIGHT, SOUNDSTAGE_HEADFUL=1
  */
@@ -152,9 +152,11 @@ let nativePlaylistId = null;
 try {
   gm = await connect();
   const page = gm.page;
+  assert.equal(await page.evaluate(() => game.world.id), "echoes-test");
   originalCatalog = await page.evaluate(() => game.settings.get("soundstage", "catalog"));
   originalLayout = await page.evaluate(() => game.settings.get("soundstage", "userLayout"));
   await openConsole(page);
+  await setConsoleSize(page, 900, 600);
 
   const folderParentName = `RF09 Parent ${RUN}`;
   const folderChildName = `RF09 Child ${RUN}`;
@@ -169,7 +171,7 @@ try {
   const ids = {};
   let uploadedLocator = null;
 
-  await step("switch to Studio without touching session or audio", async () => {
+  await step("open collection without touching session or audio", async () => {
     const before = await page.evaluate(() => {
       window.__rf09SwitchProbe = { submits: 0, stops: 0, plays: 0, creates: 0, pauses: 0 };
       const coord = globalThis.Soundstage.sessionCoordinator;
@@ -188,18 +190,11 @@ try {
           return original(...args);
         };
       }
-      return { mode: globalThis.Soundstage.consoleUI._uiMode };
+      return Boolean(document.querySelector("[data-library-panel]"));
     });
-    assert.equal(before.mode, "live");
-    await page.locator('#soundstage-console [data-action="uiModeChange"][data-mode="studio"]').click();
-    await page.waitForFunction(() => {
-      const root = document.querySelector("#soundstage-console .soundstage-console");
-      return globalThis.Soundstage.consoleUI._uiMode === "studio"
-        && root?.classList.contains("soundstage-studio")
-        && document.querySelector("#soundstage-console [data-studio-tree]")
-        && document.querySelector("#soundstage-console [data-studio-inspector]")
-        && document.querySelector('#soundstage-console [data-tab-panel="sfx"]');
-    }, null, { timeout: 15000 });
+    assert.equal(before, false);
+    await page.locator('#soundstage-console .ss-brandbar [data-action="libraryToggle"]').click();
+    await page.locator("#soundstage-console [data-library-panel]").waitFor();
     const probe = await page.evaluate(() => ({
       submits: window.__rf09SwitchProbe.submits,
       stops: window.__rf09SwitchProbe.stops,
@@ -207,24 +202,25 @@ try {
       creates: window.__rf09SwitchProbe.creates,
       pauses: window.__rf09SwitchProbe.pauses,
       layout: {
-        tree: Boolean(document.querySelector("#soundstage-console [data-studio-tree]")),
-        library: Boolean(document.querySelector("#soundstage-console [data-studio-library]")),
-        inspector: Boolean(document.querySelector("#soundstage-console [data-studio-inspector]")),
+        tree: Boolean(document.querySelector("#soundstage-console .ss-folder-tree")),
+        library: Boolean(document.querySelector("#soundstage-console [data-library-panel]")),
+        inspector: Boolean(document.querySelector("#soundstage-console [data-asset-inspector]")),
         editors: ["sfx", "ambience", "music"].every((tab) => Boolean(document.querySelector(`#soundstage-console [data-tab-panel="${tab}"]`)))
       },
       canEdit: globalThis.Soundstage.consoleUI._canEdit()
     }));
-    assert.equal(probe.submits, 0, "Studio switch must not submit session commands");
-    assert.equal(probe.stops, 0, "Studio switch must not stop voices");
-    assert.equal(probe.plays, 0, "Studio switch must not restart playback");
-    assert.equal(probe.creates, 0, "Studio switch must not create voices");
-    assert.equal(probe.pauses, 0, "Studio switch must not pause voices");
-    assert.equal(probe.canEdit, true, "GM can edit structurally in Studio");
-    assert.deepEqual(probe.layout, { tree: true, library: true, inspector: true, editors: true });
+    assert.equal(probe.submits, 0, "Opening the collection must not submit session commands");
+    assert.equal(probe.stops, 0, "Opening the collection must not stop voices");
+    assert.equal(probe.plays, 0, "Opening the collection must not restart playback");
+    assert.equal(probe.creates, 0, "Opening the collection must not create voices");
+    assert.equal(probe.pauses, 0, "Opening the collection must not pause voices");
+    assert.equal(probe.canEdit, true, "GM can edit structurally directly");
+    assert.deepEqual(probe.layout, { tree: true, library: true, inspector: false, editors: true });
     return probe;
   });
 
   await step("create, nest, rename and move folders from the tree", async () => {
+    await page.locator('#soundstage-console .ss-collection summary').click();
     await page.locator('#soundstage-console [data-ss-folder-new]').fill(folderParentName);
     await page.locator('#soundstage-console [data-action="folderCreate"]').click();
     const parentId = await page.waitForFunction((name) => {
@@ -383,10 +379,11 @@ try {
     return { nativePlaylistId: created.id, importedPlaylistId: imported.id };
   });
 
-  await step("inspect/edit asset, GM-only preview, +SFX and reused SFX inspector from the library", async () => {
+  await step("edit asset, private preview and SFX editor", async () => {
+    await page.locator('#soundstage-console .ss-brandbar [data-action="libraryToggle"]').click();
     await page.locator('#soundstage-console .ss-tree-nav[data-action="folderSelect"]').click();
     await page.waitForFunction(() => globalThis.Soundstage.consoleUI._folderFilter === null, null, { timeout: 10000 });
-    const assetRow = `#soundstage-console .ss-studio-asset[data-asset-id="${ids.assetA}"]`;
+    const assetRow = `#soundstage-console .ss-asset-row[data-asset-id="${ids.assetA}"]`;
     await page.locator(`${assetRow} [data-action="assetSelect"]`).click();
     await page.waitForFunction((id) => globalThis.Soundstage.consoleUI._selectedAssetId === id
       && Boolean(document.querySelector("#soundstage-console [data-asset-inspector]")), ids.assetA, { timeout: 10000 });
@@ -428,15 +425,16 @@ try {
     ids.button = button.id;
 
     await page.locator('#soundstage-console [data-action="tabChange"][data-tab="sfx"]').click();
-    await page.locator(`#soundstage-console .ss-sfx-item[data-button-id="${button.id}"] .ss-sfx-edit-btn`).click();
+    await page.locator(`#soundstage-console .ss-sfx-btn[data-button-id="${button.id}"]`).click({ button: "right" });
+    await page.locator('#soundstage-console [data-sfx-menu] [data-field="label"]').click();
     await page.waitForFunction((id) => globalThis.Soundstage.consoleUI._selectedButtonId === id
-      && Boolean(document.querySelector("#soundstage-console [data-studio-inspector] [data-inspector]")), button.id, { timeout: 10000 });
+      && Boolean(document.querySelector("#soundstage-console [data-inspector]")), button.id, { timeout: 10000 });
     return { buttonId: button.id, previewIsolated: preview.collective === 0 };
   });
 
   await step("prepare ambient layer + mix and playlist from the library; references block deletion", async () => {
-    const assetRow = `#soundstage-console .ss-studio-asset[data-asset-id="${ids.assetA}"]`;
-
+    const assetRow = `#soundstage-console .ss-asset-row[data-asset-id="${ids.assetA}"]`;
+    await page.locator('#soundstage-console .ss-brandbar [data-action="libraryToggle"]').click();
     await page.locator(`${assetRow} [data-action="ambienceLayerAdd"]`).click();
     const layerId = await page.waitForFunction((assetId) => {
       const catalog = game.settings.get("soundstage", "catalog") ?? {};
@@ -490,6 +488,7 @@ try {
       }));
       throw new Error(`loadPlaylist did not set playlistId: ${JSON.stringify(debug)}`);
     }
+    await page.locator('#soundstage-console .ss-brandbar [data-action="libraryToggle"]').click();
     await page.locator(`${assetRow} [data-action="musicEntryAdd"]`).click();
     const entryCount = await waitCatalog(page, ({ playlist, assetId }) => {
       const catalog = game.settings.get("soundstage", "catalog") ?? {};
@@ -507,10 +506,38 @@ try {
     assert.ok(refs.labels.some((label) => label.startsWith("button:")));
     assert.ok(refs.labels.some((label) => label.startsWith("layer:")));
     assert.ok(refs.labels.some((label) => label.startsWith("entry:")));
+    if (!await page.locator('[data-asset-inspector]').count()) await page.locator(`${assetRow} [data-action="assetSelect"]`).click();
     const deleteDisabled = await page.locator('#soundstage-console [data-asset-inspector] [data-action="assetDelete"]').isDisabled();
     assert.equal(deleteDisabled, true, "referenced asset deletion is blocked in the Inspector");
     const referenceItems = await page.locator("#soundstage-console [data-asset-inspector] .ss-reference-item").count();
     assert.ok(referenceItems >= 3);
+
+    await page.locator('#soundstage-console .ss-brandbar [data-action="libraryToggle"]').click();
+    await page.locator('#soundstage-console [data-action="stopAll"]').click();
+    await page.waitForFunction(() => Soundstage.sessionCoordinator.getSessionState().suspended);
+    await page.locator('#soundstage-console .ss-music-transport [data-action="play"]').click();
+    await page.waitForFunction(() => Soundstage.musicManager.getState().state === "playing");
+    const measured = await page.evaluate(() => {
+      const state = Soundstage.musicManager.getState();
+      const voice = Soundstage.audioEngine.getActiveVoices().find(v => v.channel === "music");
+      return [state.duration, voice.sound.duration, voice.sound.playing, Soundstage.sessionCoordinator.getSessionState().suspended];
+    });
+    assert.ok(Math.abs(measured[0] - 6) < 0.05);
+    assert.deepEqual(measured.slice(1), [measured[0], true, true]);
+    await page.locator("#soundstage-console .ss-music-seek-slider:enabled").waitFor();
+    await page.locator('#soundstage-console .ss-music-transport [data-action="stop"]').click();
+
+    // A render during the drag would detach the slider before pointerup.
+    const fader = page.locator("#soundstage-console .ss-mixer-fader.music");
+    const box = await fader.boundingBox();
+    const start = await fader.elementHandle();
+    await page.mouse.move(box.x + box.width * 0.85, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2, { steps: 12 });
+    const drag = await start.evaluate(el => ({ connected: el.isConnected, volume: Number(el.value) }));
+    await page.mouse.up();
+    assert.ok(drag.connected && drag.volume > 0.25 && drag.volume < 0.55);
+    await page.waitForFunction(value => Soundstage.sessionCoordinator.getSessionState().gmMixerState.music === value, drag.volume);
 
     // Removing the button through the reused SFX Inspector keeps the audio asset/file.
     await page.locator('#soundstage-console [data-action="tabChange"][data-tab="sfx"]').click();
@@ -519,19 +546,20 @@ try {
       await page.locator(`#soundstage-console .ss-sfx-item[data-button-id="${ids.button}"] .ss-sfx-edit-btn`).click();
     }
     await page.waitForFunction((id) => globalThis.Soundstage.consoleUI._selectedButtonId === id
-      && Boolean(document.querySelector("#soundstage-console [data-studio-inspector] [data-inspector]")), ids.button, { timeout: 10000 });
-    await page.locator('#soundstage-console [data-studio-inspector] [data-action="sfxDelete"]').click();
+      && Boolean(document.querySelector("#soundstage-console [data-inspector]")), ids.button, { timeout: 10000 });
+    await page.locator('#soundstage-console [data-inspector] [data-action="sfxDelete"]').click();
     await waitCatalog(page, (buttonId) => {
       const catalog = game.settings.get("soundstage", "catalog") ?? {};
       return !catalog.sfxButtons?.[buttonId];
     }, ids.button);
     const assetStillThere = await page.evaluate((id) => Boolean(game.settings.get("soundstage", "catalog").assets?.[id]), ids.assetA);
     assert.equal(assetStillThere, true, "removing a button keeps the audio asset/file");
-    return { layerId, mixId, playlistId, entryCount, referenceItems };
+    return { layerId, mixId, playlistId, entryCount, referenceItems, measured, drag };
   });
 
-  await step("switching Studio/Live keeps collective audio playing and Live keeps the edit gate", async () => {
-    const assetRow = `#soundstage-console .ss-studio-asset[data-asset-id="${ids.assetA}"]`;
+  await step("opening the collection preserves collective playback", async () => {
+    await page.locator('#soundstage-console .ss-brandbar [data-action="libraryToggle"]').click();
+    const assetRow = `#soundstage-console .ss-asset-row[data-asset-id="${ids.assetA}"]`;
     await page.locator(`${assetRow} [data-action="sfxAdd"]`).click();
     const buttonId = await page.waitForFunction((assetId) => {
       const catalog = game.settings.get("soundstage", "catalog") ?? {};
@@ -540,11 +568,11 @@ try {
     assert.ok(buttonId);
     ids.continuityButton = buttonId;
 
-    await page.locator('#soundstage-console [data-action="tabChange"][data-tab="sfx"]').click();
+    await page.locator('#soundstage-console .ss-brandbar [data-action="libraryToggle"]').click();
     await page.locator(`#soundstage-console .ss-sfx-btn[data-button-id="${buttonId}"]`).click();
     const started = await page.waitForFunction(() => {
       const voice = globalThis.Soundstage.sfxManager.getActiveVoices().find((entry) => entry.origin === "collective" && entry.buttonId);
-      if (!voice) return null;
+      if (!voice || Soundstage.audioEngine.getVoice(voice.instanceId)?.state !== "playing") return null;
       window.__rf09Voice = {
         instanceId: voice.instanceId,
         engineVoice: globalThis.Soundstage.audioEngine.getVoice(voice.instanceId)
@@ -554,11 +582,7 @@ try {
     assert.equal(started.state, "playing");
 
     const probeBefore = await page.evaluate(() => ({ ...window.__rf09SwitchProbe }));
-    await page.locator('#soundstage-console [data-action="uiModeChange"][data-mode="live"]').click();
-    await page.waitForFunction(() => {
-      const root = document.querySelector("#soundstage-console .soundstage-console");
-      return globalThis.Soundstage.consoleUI._uiMode === "live" && root && !root.classList.contains("soundstage-studio");
-    }, null, { timeout: 15000 });
+    await page.locator('#soundstage-console .ss-brandbar [data-action="libraryToggle"]').click();
     const live = await page.evaluate(() => {
       const engine = globalThis.Soundstage.audioEngine;
       const voice = engine.getVoice(window.__rf09Voice.instanceId);
@@ -568,23 +592,14 @@ try {
         soundPlaying: Boolean(voice?.sound?.playing),
         stillActive: engine.getActiveVoices().some((entry) => entry.instanceId === window.__rf09Voice.instanceId),
         canEdit: globalThis.Soundstage.consoleUI._canEdit(),
-        editUnlocked: globalThis.Soundstage.consoleUI._editUnlocked,
-        hasStudioTree: Boolean(document.querySelector("#soundstage-console [data-studio-tree]"))
       };
     });
-    assert.equal(live.sameObject, true, "the same voice object survives Live switch");
+    assert.equal(live.sameObject, true, "the same voice object survives opening the collection");
     assert.equal(live.state, "playing");
     assert.equal(live.soundPlaying, true);
     assert.equal(live.stillActive, true);
-    assert.equal(live.canEdit, false, "Live keeps structural editing locked until explicit unlock");
-    assert.equal(live.editUnlocked, false);
-    assert.equal(live.hasStudioTree, false, "Live shows the Director Console layout");
-
-    await page.locator('#soundstage-console [data-action="uiModeChange"][data-mode="studio"]').click();
-    await page.waitForFunction(() => {
-      const root = document.querySelector("#soundstage-console .soundstage-console");
-      return globalThis.Soundstage.consoleUI._uiMode === "studio" && root?.classList.contains("soundstage-studio");
-    }, null, { timeout: 15000 });
+    assert.equal(live.canEdit, true);
+    await page.locator('#soundstage-console .ss-brandbar [data-action="libraryToggle"]').click();
     const back = await page.evaluate(() => {
       const engine = globalThis.Soundstage.audioEngine;
       const voice = engine.getVoice(window.__rf09Voice.instanceId);
@@ -595,45 +610,35 @@ try {
         counters: { ...window.__rf09SwitchProbe }
       };
     });
-    assert.equal(back.sameObject, true, "the same voice object survives returning to Studio");
+    assert.equal(back.sameObject, true, "the same voice object survives closing the collection");
     assert.equal(back.state, "playing");
     assert.equal(back.soundPlaying, true);
-    assert.equal(back.counters.stops, probeBefore.stops, "switching modes never stops voices");
-    assert.equal(back.counters.plays, probeBefore.plays, "switching modes never replays voices");
-    assert.equal(back.counters.creates, probeBefore.creates, "switching modes never recreates voices");
-    assert.equal(back.counters.pauses, probeBefore.pauses, "switching modes never pauses voices");
-    assert.equal(back.counters.submits, probeBefore.submits, "switching modes never submits commands");
+    assert.equal(back.counters.stops, probeBefore.stops, "toggling the collection never stops voices");
+    assert.equal(back.counters.plays, probeBefore.plays, "toggling the collection never replays voices");
+    assert.equal(back.counters.creates, probeBefore.creates, "toggling the collection never recreates voices");
+    assert.equal(back.counters.pauses, probeBefore.pauses, "toggling the collection never pauses voices");
+    assert.equal(back.counters.submits, probeBefore.submits, "toggling the collection never submits commands");
 
-    // Live quick edit remains available only after explicit unlock.
-    await page.locator('#soundstage-console [data-action="uiModeChange"][data-mode="live"]').click();
-    await page.waitForFunction(() => globalThis.Soundstage.consoleUI._uiMode === "live", null, { timeout: 15000 });
-    await page.locator('#soundstage-console [data-action="editUnlock"]').click();
-    await page.waitForFunction(() => globalThis.Soundstage.consoleUI._canEdit() === true, null, { timeout: 10000 });
-    await page.locator('#soundstage-console [data-action="editUnlock"]').click();
-    await page.waitForFunction(() => globalThis.Soundstage.consoleUI._canEdit() === false, null, { timeout: 10000 });
-    await page.locator('#soundstage-console [data-action="uiModeChange"][data-mode="studio"]').click();
-    await page.waitForFunction(() => globalThis.Soundstage.consoleUI._uiMode === "studio"
-      && document.querySelector("#soundstage-console .soundstage-console")?.classList.contains("soundstage-studio"), null, { timeout: 15000 });
 
     await page.evaluate(async () => { await globalThis.Soundstage.sfxManager.stopAll?.(); });
     await page.waitForFunction(() => globalThis.Soundstage.sfxManager.getActiveVoices().length === 0, null, { timeout: 10000 }).catch(() => {});
     return { started, live, back: { state: back.state, soundPlaying: back.soundPlaying } };
   });
 
-  await step("capture representative Studio Mode screenshot", async () => {
-    const assetRow = `#soundstage-console .ss-studio-asset[data-asset-id="${ids.assetA}"]`;
-    await page.locator('#soundstage-console [data-action="tabChange"][data-tab="sfx"]').click();
+  await step("capture representative on-demand collection screenshot", async () => {
+    const assetRow = `#soundstage-console .ss-asset-row[data-asset-id="${ids.assetA}"]`;
+    await page.locator('#soundstage-console .ss-brandbar [data-action="libraryToggle"]').click();
     const selected = await page.evaluate(() => globalThis.Soundstage.consoleUI._selectedAssetId);
     if (selected !== ids.assetA) await page.locator(`${assetRow} [data-action="assetSelect"]`).click();
     await page.waitForFunction(() => Boolean(document.querySelector("#soundstage-console [data-asset-inspector]")), null, { timeout: 10000 });
     await setConsoleSize(page, 1280, 800);
-    const file = await shot(page, "rf09-studio-1280x800.png");
+    const file = await shot(page, "rf10-collection-1280x800.png");
     const layout = await page.evaluate(() => {
       const root = document.querySelector("#soundstage-console .soundstage-console");
       return {
-        tree: Boolean(document.querySelector("#soundstage-console [data-studio-tree]")),
-        library: Boolean(document.querySelector("#soundstage-console [data-studio-library]")),
-        inspector: Boolean(document.querySelector("#soundstage-console [data-studio-inspector]")),
+        tree: Boolean(document.querySelector("#soundstage-console .ss-folder-tree")),
+        library: Boolean(document.querySelector("#soundstage-console [data-library-panel]")),
+        inspector: Boolean(document.querySelector("#soundstage-console [data-asset-inspector]")),
         editors: ["sfx", "ambience", "music"].every((tab) => Boolean(document.querySelector(`#soundstage-console [data-tab-panel="${tab}"]`))),
         overflow: {
           document: document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -661,7 +666,8 @@ try {
       if (originalCatalog) {
         await gm.page.evaluate(async (snapshot) => {
           await game.settings.set("soundstage", "catalog", snapshot);
-        }, originalCatalog).catch(() => {});
+        }, originalCatalog);
+        assert.deepEqual(await gm.page.evaluate(() => game.settings.get("soundstage", "catalog")), originalCatalog);
       }
       if (originalLayout) {
         await gm.page.evaluate(async (value) => { await game.settings.set("soundstage", "userLayout", value); }, originalLayout).catch(() => {});
@@ -669,6 +675,7 @@ try {
     }
   } catch (error) {
     results.cleanupError = error.message;
+    process.exitCode = 1;
   }
   results.errors = [...new Set(gm?.errors ?? [])];
   results.finishedAt = new Date().toISOString();

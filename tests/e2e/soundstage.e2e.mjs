@@ -123,13 +123,11 @@ async function closeConsoleViaWindowHeader() {
 const waitReady = () => page.waitForFunction(() => globalThis.game?.ready === true, null, { timeout: 120000 });
 const waitSoundstage = () => page.waitForFunction(() => Boolean(globalThis.Soundstage), null, { timeout: 20000 });
 
-async function ensureLibraryOpen() {
-  const collapsed = await page.locator("#soundstage-console .ss-library")
-    .evaluate((el) => el.classList.contains("collapsed"))
-    .catch(() => false);
-  if (collapsed) {
-    await page.locator('#soundstage-console .ss-panel-header [data-action="libraryToggle"]').click();
-    await page.waitForTimeout(200);
+async function ensureLibraryOpen(open = true) {
+  const panel = page.locator("#soundstage-console [data-library-panel]");
+  if (await panel.isVisible() !== open) {
+    await page.locator('#soundstage-console .ss-brandbar [data-action="libraryToggle"]').click();
+    await panel.waitFor({ state: open ? "visible" : "detached" });
   }
 }
 
@@ -159,7 +157,10 @@ async function ensureSfxButton(assetName) {
     return { assetId: asset.id, buttonId: button?.id ?? null };
   }, assetName);
   if (state.error) throw new Error(`asset missing: ${assetName}`);
-  if (state.buttonId) return { buttonId: state.buttonId, created: false };
+  if (state.buttonId) {
+    await ensureLibraryOpen(false);
+    return { buttonId: state.buttonId, created: false };
+  }
 
   await ensureLibraryOpen();
   await page.locator(`#soundstage-console [data-action="sfxAdd"][data-asset-id="${state.assetId}"]`).click();
@@ -172,6 +173,7 @@ async function ensureSfxButton(assetName) {
     const catalog = game.settings.get("soundstage", "catalog") ?? {};
     return Object.values(catalog.sfxButtons ?? {}).find((b) => b.assetId === assetId)?.id ?? null;
   }, state.assetId);
+  await ensureLibraryOpen(false);
   return { buttonId, created: true };
 }
 
@@ -292,7 +294,7 @@ try {
     const state = await page.evaluate(() => ({
       title: document.querySelector("#soundstage-console .window-title")?.textContent,
       tabs: [...document.querySelectorAll("#soundstage-console .ss-tab-btn")].map((b) => b.textContent.trim()),
-      libraryTitle: document.querySelector("#soundstage-console .ss-panel-header h2")?.textContent,
+      libraryTitle: document.querySelector('#soundstage-console .ss-brandbar [data-action="libraryToggle"]')?.textContent.trim(),
       stopAll: document.querySelector("#soundstage-console .ss-stop-all")?.textContent.trim(),
       rawKeys: [...document.querySelectorAll("#soundstage-console *")]
         .filter((el) => el.children.length === 0 && /^SOUNDSTAGE\./.test(el.textContent.trim()))
@@ -300,7 +302,7 @@ try {
     }));
     assert.equal(state.title, "Soundstage");
     assert.deepEqual(state.tabs, ["SFX", "Ambience", "Music"]);
-    assert.equal(state.libraryTitle, "Library");
+    assert.equal(state.libraryTitle, "Add audio");
     assert.equal(state.stopAll, "STOP ALL");
     assert.deepEqual(state.rawKeys, []);
     return state;
@@ -590,7 +592,6 @@ try {
     } finally {
       await page.locator("#soundstage-console .ss-stop-all").click().catch(() => {});
       await page.waitForTimeout(400);
-      await page.locator('#soundstage-console [data-action="releaseSuspension"]').click().catch(() => {});
       await page.waitForTimeout(200);
     }
   });
@@ -605,16 +606,12 @@ try {
     const state = await page.evaluate(() => ({
       voices: globalThis.Soundstage.audioEngine.getActiveVoices().length,
       suspended: globalThis.Soundstage.sessionCoordinator.getSessionState().suspended,
-      badge: document.querySelector("#soundstage-console .ss-status-badge.suspended")?.textContent.trim() ?? null,
       releaseButton: Boolean(document.querySelector('#soundstage-console [data-action="releaseSuspension"]')),
       generation: globalThis.Soundstage.audioEngine.generation
     }));
     assert.equal(state.voices, 0);
     assert.equal(state.suspended, true);
-    assert.ok(state.badge && /Suspended/.test(state.badge));
-    assert.equal(state.releaseButton, true);
-    await page.locator('#soundstage-console [data-action="releaseSuspension"]').click();
-    await page.waitForFunction(() => globalThis.Soundstage.sessionCoordinator.getSessionState()?.suspended === false, null, { timeout: 5000 });
+    assert.equal(state.releaseButton, false);
     return state;
   });
 
@@ -624,6 +621,7 @@ try {
     await waitSoundstage();
     await page.waitForTimeout(400);
     await openConsole();
+    await ensureLibraryOpen();
     const state = await page.evaluate(() => {
       const c = game.settings.get("soundstage", "catalog") ?? {};
       return {
@@ -687,7 +685,7 @@ try {
     await page.evaluate(() => game.tooltip?.deactivate?.());
     await page.mouse.move(1300, 820);
     await page.waitForTimeout(800);
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, "rf02-after-720x520.png") });
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, "rf10-after-720x520.png") });
     await page.evaluate(async () => { await globalThis.Soundstage.consoleUI.setPosition({ width: 900, height: 600 }); });
     await page.waitForTimeout(300);
     return state;
@@ -698,7 +696,7 @@ try {
     await page.evaluate(() => game.tooltip?.deactivate?.());
     await page.mouse.move(1300, 820);
     await page.waitForTimeout(800);
-    const screenshot = path.join(SCREENSHOT_DIR, "rf02-after-1440x900.png");
+    const screenshot = path.join(SCREENSHOT_DIR, "rf10-after-1440x900.png");
     await page.screenshot({ path: screenshot });
     return { screenshot };
   });
