@@ -1,5 +1,7 @@
 # Estratégia de validação · V1
 
+**RF10** segue o [delta de requisitos e aceite da 0.6](RULESPEC-0.6.md). As condições abaixo documentam a 0.5. Modos, monitores, painéis permanentes e automações deixam de ser critérios desta etapa.
+
 **Estado geral Pending.** Nenhum teste funcional realizado. Os resultados abaixo são esperados. A [RuleSpec §8](RULESPEC.md) permanece a fonte de cada AC. A [matriz](REQUIREMENTS_TRACEABILITY.md) detalha oráculos e tarefas. AC com várias condições exige todas elas.
 
 ## Campanha reproduzível

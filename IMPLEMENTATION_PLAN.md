@@ -1,5 +1,13 @@
 # Soundstage · plano de implementação para revisão
 
+## RF10 · [0.6](RULESPEC-0.6.md) · plano incremental
+
+- A · Conferir RF05–09, D-SFX e conflitos com U1–U4/D1–D3. Registrar o delta, preservando a base e as evidências.
+- B · F2/F4, B4 e A3. Reproduzir no mundo de teste e comparar locator, carga e transporte antes de corrigir. Conferir MusicManager, ConsoleUI e T4/T8. Q-02/05/08/11/12 limitam as conclusões.
+- C · U1–U4 e A4. Manter uma ApplicationV2 e os editores de canal. Remover templates e estados exclusivos dos modos. Desligar observação e reavaliação de contexto preservando comandos manuais do Director. Conferir domínio de importação e edição, sem migrar o catálogo v1. T1–4/6–8 dirigidos com GM e jogador, Q-07/10/11 abertas.
+
+## Planejamento anterior · suspenso
+
 **Escopo** — V1 integral de [SS-FUNC-001 rev. 0.5](RULESPEC.md). E0–E5 são marcos internos futuros. Nenhum passo abaixo autoriza criar arquivos ou executar ensaios agora. O primeiro passo exige aprovação humana da proposta pertinente e autorização explícita para implementação ou prova técnica. Somente mundo descartável autorizado.
 
 **Como executar** — ler [arquitetura](ARCHITECTURE.md), [dados](DATA_MODEL.md), [interface](UI_ARCHITECTURE.md), [viabilidade](TECHNICAL_FEASIBILITY.md), [testes](TEST_PLAN.md) e [matriz](REQUIREMENTS_TRACEABILITY.md). Cada tarefa consome a saída das anteriores indicadas. Marcar a parte dependente de Q como pendente até decisão registrada. Uma prova com hipótese não fecha aceite. Se uma API falhar, registrar evidência no ADR correspondente e revisar o plano antes de assumir nova dependência.

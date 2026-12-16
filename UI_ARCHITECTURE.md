@@ -1,5 +1,7 @@
 # Director Console · arquitetura de interação
 
+**RF10** segue o [delta de requisitos e aceite da 0.6](RULESPEC-0.6.md). As condições abaixo documentam a 0.5. Modos, monitores, painéis permanentes e automações deixam de ser critérios desta etapa.
+
 **Contrato confirmado** em [SS-FUNC-001 `3–4](RULESPEC.md). Layout B, três abas, controles globais, monitores, tema próprio escuro e continuidade de áudio são requisitos. A organização interna abaixo é proposta. Não fixa cores, dimensões, idioma, atalhos, gestos secundários ou disposição final de Q-10.
 
 ## Hierarquia proposta

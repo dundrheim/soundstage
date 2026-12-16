@@ -1,5 +1,9 @@
 # Princípios confirmados · D0–D5
 
+**RF10 · [direção de Pam](RULESPEC-0.6.md).** O canal ativo tem prioridade. Edição contextual e ferramentas sob demanda deixam espaço para tocar, mixar e parar. Reutilizar a infraestrutura de arquivos do Foundry. A exigência anterior de modos, monitores e automação na V1 fica suspensa.
+
+## Registro da 0.5
+
 A [RuleSpec original](RULESPEC.md) contém o alcance e a origem de cada requisito. Estes princípios orientam a revisão da proposta.
 
 - **Preparação de baixo atrito.** Priorizar upload e organização, depois velocidade em sessão e experiência visual. O mesmo recurso pode alimentar vários usos. D1–D3, R-05–09.

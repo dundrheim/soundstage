@@ -4,6 +4,12 @@
 |---|---|---|---|---|
 |SS-FUNC-001 · 0.5 · 14/12/2026|[RuleSpec](RULESPEC.md) · utilitário v14, D0–D5, sem dependência de outra especificação|Review. R-01 a R-32 confirmados no alcance documentado. P propostas. Q-01 a Q-12 abertas.|Pending|Pending|
 
+## Candidata separada
+
+SS-FUNC-001 · [0.6](RULESPEC-0.6.md) · 15/12/2026 · Review com decisões delimitadas por Pam · RF10 In Progress · Validação Pending. [Ida 004](docs/history/SS-HO-20261215-004/DESIGN_HANDOFF.md).
+
+## Histórico
+
 Nenhuma versão integral Approved demonstrada. A versão 0.4 foi citada na origem e não veio como documento separado. A revisão documental não identifica uma versão de software.
 
 - [Ida SS-HO-20261214-001](docs/history/SS-HO-20261214-001/DESIGN_HANDOFF.md) preservada. Seu link relativo para a RuleSpec aponta para o original da raiz. Manter esse original imutável e cadastrar novas revisões separadamente.

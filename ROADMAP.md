@@ -1,5 +1,17 @@
 # Roteiro interno até a V1
 
+## Proposta de 15/12/2026 · [0.6](RULESPEC-0.6.md)
+
+1. RF10 · Simplification & Stability (única etapa autorizada)
+2. RF11 · Audio Browser
+3. RF12 · Quality of Life
+4. RF13 · Interface & Player Experience
+5. RF14 · QA & Release
+
+RF01–09 permanecem históricos ou reservados, incluindo RF08 adiado e RF09 já realizado.
+
+## Roteiro anterior suspenso
+
 **Ponto atual** — documentação para revisão, antes de E0. O [plano](IMPLEMENTATION_PLAN.md) detalha 24 tarefas. Não há calendário estimado ou versão pública intermediária.
 
 |Marco|Resultado necessário|Trabalho paralelizável|Decisão que pode reter parte do marco|
