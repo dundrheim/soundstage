@@ -1,0 +1,87 @@
+<div class="ss-workhead">
+  <h2 class="ss-workhead-title ambience"><i class="fa-solid fa-water" aria-hidden="true"></i> {{localize "SOUNDSTAGE.TabAmbience"}}</h2>
+  {{#if ambientActiveLabel}}<span class="ss-chip ambience">{{ambientActiveLabel}}</span>{{/if}}
+</div>
+<div class="ss-amb-toolbar">
+  <label class="ss-field">
+    <span>{{localize "SOUNDSTAGE.AmbientMix"}}</span>
+    <select class="ss-amb-mix-select" data-action="ambienceMixChange" aria-label="{{localize "SOUNDSTAGE.AmbientMix"}}">
+      <option value="" disabled {{#unless activeAmbientMixId}}selected{{/unless}}>{{localize "SOUNDSTAGE.AmbientMixNone"}}</option>
+      {{#each ambientMixes}}
+      <option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>
+      {{/each}}
+    </select>
+  </label>
+  <label class="ss-field ss-amb-transition-field">
+    <span>{{localize "SOUNDSTAGE.AmbientTransition"}}</span>
+    <input type="range" class="ss-amb-transition" min="0" max="10" step="0.1" value="{{ambientTransitionSeconds}}" style="--ss-fill: {{ambientTransitionPercent}}%" data-ss-amb-transition aria-label="{{localize "SOUNDSTAGE.AmbientTransition"}}">
+    <output class="ss-amb-transition-value" data-ss-amb-transition-value>{{ambientTransitionSeconds}}s</output>
+  </label>
+  <button type="button" class="ss-btn ss-btn-small" data-action="ambienceLibraryOpen"><i class="fa-solid fa-list" aria-hidden="true"></i> {{localize "SOUNDSTAGE.AudioLibrary"}}</button>
+  <span class="ss-amb-toolbar-status">{{ambientStatusText}}</span>
+</div>
+{{#if showGridEdit}}
+<div class="ss-edit-bar ss-amb-edit-bar">
+  <label class="ss-field">
+    <span>{{localize "SOUNDSTAGE.NewMix"}}</span>
+    <input type="text" class="ss-search ss-search-compact" data-ss-amb-new-mix maxlength="80" placeholder="{{localize "SOUNDSTAGE.MixName"}}">
+  </label>
+  <button type="button" class="ss-btn ss-btn-small" data-action="ambienceMixCreate"><i class="fa-solid fa-plus" aria-hidden="true"></i> {{localize "SOUNDSTAGE.AddMix"}}</button>
+  {{#if selectedAmbientMix}}
+  <label class="ss-field">
+    <span>{{localize "SOUNDSTAGE.MixName"}}</span>
+    <input type="text" class="ss-search ss-search-compact" data-ss-amb-mix-name value="{{selectedAmbientMix.name}}" maxlength="80">
+  </label>
+  <button type="button" class="ss-btn ss-btn-small" data-action="ambienceMixRename" title="{{localize "SOUNDSTAGE.RenameMix"}}" aria-label="{{localize "SOUNDSTAGE.RenameMix"}}"><i class="fa-solid fa-check" aria-hidden="true"></i></button>
+  <button type="button" class="ss-btn ss-btn-small ss-btn-primary" data-action="ambienceMixSave" title="{{localize "SOUNDSTAGE.SaveToMixHint"}}"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> {{localize "SOUNDSTAGE.SaveToMix"}}</button>
+  <button type="button" class="ss-btn ss-btn-small ss-btn-danger" data-action="ambienceMixDelete"><i class="fa-solid fa-trash" aria-hidden="true"></i> {{localize "SOUNDSTAGE.DeleteMix"}}</button>
+  {{/if}}
+</div>
+{{/if}}
+<div class="ss-content">
+  <ul class="ss-amb-list">
+    {{#each ambientLayers}}
+    <li class="ss-amb-row {{#if active}}active{{/if}} state-{{state}}" data-layer-id="{{id}}" data-state="{{state}}">
+      <span class="ss-amb-icon" aria-hidden="true"><i class="fa-solid fa-water"></i></span>
+      <span class="ss-amb-info">
+        <span class="ss-amb-name" title="{{name}}">{{name}}</span>
+        <span class="ss-amb-asset" title="{{assetName}}">{{assetName}}</span>
+      </span>
+      <span class="ss-amb-state state-{{state}}" title="{{errorMessage}}">
+        {{#if loading}}<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> {{localize "SOUNDSTAGE.AmbienceLoading"}}
+        {{else if transitioning}}<i class="fa-solid fa-arrows-left-right" aria-hidden="true"></i> {{localize "SOUNDSTAGE.AmbienceTransitioning"}}
+        {{else if error}}<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{errorMessage}}
+        {{else if playing}}<i class="fa-solid fa-volume-high" aria-hidden="true"></i> {{localize "SOUNDSTAGE.AmbiencePlaying"}}
+        {{else if active}}{{localize "SOUNDSTAGE.AmbiencePending"}}
+        {{else}}{{localize "SOUNDSTAGE.AmbienceStopped"}}{{/if}}
+      </span>
+      <button type="button" class="ss-btn ss-btn-small ss-amb-toggle {{#if active}}active{{/if}}" data-action="ambienceToggle" data-layer-id="{{id}}" data-active="{{#if active}}false{{else}}true{{/if}}" aria-pressed="{{#if active}}true{{else}}false{{/if}}" title="{{#if active}}{{localize "SOUNDSTAGE.Stop"}}{{else}}{{localize "SOUNDSTAGE.Play"}}{{/if}}" aria-label="{{#if active}}{{localize "SOUNDSTAGE.Stop"}}{{else}}{{localize "SOUNDSTAGE.Play"}}{{/if}}">
+        <i class="fa-solid {{#if active}}fa-stop{{else}}fa-play{{/if}}" aria-hidden="true"></i>
+      </button>
+      <span class="ss-amb-volume">
+        <input type="range" class="ss-amb-gain" min="0" max="1" step="0.01" value="{{gain}}" style="--ss-fill: {{percent}}%" data-action="ambienceGain" data-layer-id="{{id}}" aria-label="{{name}} {{localize "SOUNDSTAGE.Volume"}}">
+        <output class="ss-amb-gain-value" data-amb-gain-value="{{id}}">{{percent}}%</output>
+      </span>
+      {{#if @root.userIsGM}}
+      <button type="button" class="ss-icon-btn ss-amb-preview {{#if previewing}}active{{/if}}" data-action="ambiencePreview" data-layer-id="{{id}}" aria-pressed="{{#if previewing}}true{{else}}false{{/if}}" title="{{localize "SOUNDSTAGE.Preview"}}" aria-label="{{localize "SOUNDSTAGE.Preview"}}"><i class="fa-solid fa-headphones" aria-hidden="true"></i></button>
+      {{/if}}
+      {{#if @root.showGridEdit}}
+      {{#if inMix}}
+      <span class="ss-amb-mix-badge {{#if mixActive}}active{{/if}}" title="{{localize "SOUNDSTAGE.InMix"}}"><i class="fa-solid fa-link" aria-hidden="true"></i></span>
+      <button type="button" class="ss-icon-btn ss-btn-danger" data-action="ambienceLinkRemove" data-layer-id="{{id}}" title="{{localize "SOUNDSTAGE.RemoveFromMix"}}" aria-label="{{localize "SOUNDSTAGE.RemoveFromMix"}}"><i class="fa-solid fa-link-slash" aria-hidden="true"></i></button>
+      {{else}}
+      {{#if @root.activeAmbientMixId}}
+      <button type="button" class="ss-btn ss-btn-small ss-amb-link-add" data-action="ambienceLinkAdd" data-layer-id="{{id}}" title="{{localize "SOUNDSTAGE.AddToMix"}}" aria-label="{{localize "SOUNDSTAGE.AddToMix"}}"><i class="fa-solid fa-link" aria-hidden="true"></i></button>
+      {{/if}}
+      {{/if}}
+      <button type="button" class="ss-icon-btn ss-btn-danger" data-action="ambienceLayerDelete" data-layer-id="{{id}}" title="{{localize "SOUNDSTAGE.DeleteLayer"}}" aria-label="{{localize "SOUNDSTAGE.DeleteLayer"}}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+      {{/if}}
+    </li>
+    {{else}}
+    <li class="ss-empty">
+      <i class="fa-solid fa-water ss-empty-icon" aria-hidden="true"></i>
+      <p class="ss-empty-hint">{{localize "SOUNDSTAGE.AmbienceNoLayers"}}</p>
+    </li>
+    {{/each}}
+  </ul>
+</div>

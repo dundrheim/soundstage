@@ -1,0 +1,32 @@
+<section class="ss-panel ss-director">
+  <span class="ss-eyebrow"><i class="fa-solid fa-sliders" aria-hidden="true"></i> {{localize "SOUNDSTAGE.SoundscapeDirector"}}</span>
+  <select id="ss-soundscape-select" class="ss-soundscape-select" data-action="soundscapeChange" aria-label="{{localize "SOUNDSTAGE.SoundscapeDirector"}}">
+    <option value="">{{localize "SOUNDSTAGE.SoundscapeNone"}}</option>
+    {{#each soundscapes}}
+    <option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>
+    {{/each}}
+  </select>
+  <div class="ss-director-state">
+    {{#if isNative}}
+    <span class="ss-status-badge native">{{localize "SOUNDSTAGE.StatusNative"}}</span>
+    {{/if}}
+    {{#if suspended}}
+    <span class="ss-status-badge suspended"><i class="fa-solid fa-circle-pause" aria-hidden="true"></i> {{localize "SOUNDSTAGE.StatusSuspended"}}</span>
+    {{/if}}
+    {{#if musicOverride}}
+    <span class="ss-status-badge override"><i class="fa-solid fa-music" aria-hidden="true"></i> {{localize "SOUNDSTAGE.StatusMusicOverride"}}</span>
+    {{/if}}
+    {{#if editUnlocked}}
+    <span class="ss-status-badge edit-unlocked">{{localize "SOUNDSTAGE.StatusEditUnlocked"}}</span>
+    {{/if}}
+    {{#if suspended}}
+    <button type="button" class="ss-btn ss-btn-small" data-action="releaseSuspension">{{localize "SOUNDSTAGE.ReleaseSuspension"}}</button>
+    {{/if}}
+    {{#if musicOverride}}
+    <button type="button" class="ss-btn ss-btn-small" data-action="releaseMusicOverride">{{localize "SOUNDSTAGE.ReleaseMusicOverride"}}</button>
+    {{/if}}
+    {{#if showAutoState}}
+    <span class="ss-auto-state"><span class="ss-dot" aria-hidden="true"></span> {{localize "SOUNDSTAGE.StatusAuto"}}</span>
+    {{/if}}
+  </div>
+</section>

@@ -1,0 +1,51 @@
+<section class="ss-inspector" data-inspector>
+  <header class="ss-inspector-head">
+    <span class="ss-inspector-title"><i class="fa-solid fa-sliders" aria-hidden="true"></i> {{localize "SOUNDSTAGE.Inspector"}}</span>
+    <span class="ss-inspector-asset" title="{{selectedButton.assetName}}">{{selectedButton.assetName}}</span>
+    <button type="button" class="ss-icon-btn" data-action="sfxSelect" data-button-id="{{selectedButton.id}}" title="{{localize "SOUNDSTAGE.CloseInspector"}}" aria-label="{{localize "SOUNDSTAGE.CloseInspector"}}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+  </header>
+  <div class="ss-inspector-grid">
+    <label class="ss-field">
+      <span>{{localize "SOUNDSTAGE.ButtonName"}}</span>
+      <input type="text" class="ss-search ss-search-compact" data-ss-inspector-label value="{{selectedButton.label}}" maxlength="80">
+    </label>
+    <label class="ss-field">
+      <span>{{localize "SOUNDSTAGE.ButtonIcon"}}</span>
+      <select data-ss-inspector-icon>
+        {{#each iconOptions}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+      </select>
+    </label>
+    <label class="ss-field">
+      <span>{{localize "SOUNDSTAGE.ButtonImage"}}</span>
+      <span class="ss-image-field">
+        <input type="text" class="ss-search ss-search-compact" data-ss-inspector-image value="{{selectedButton.image}}" maxlength="500" placeholder="{{localize "SOUNDSTAGE.ImagePlaceholder"}}">
+        <label class="ss-btn ss-btn-small ss-upload-label" title="{{localize "SOUNDSTAGE.UploadImage"}}">
+          <i class="fa-solid fa-image" aria-hidden="true"></i> {{localize "SOUNDSTAGE.UploadImage"}}
+          <input type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/avif" data-ss-inspector-image-upload hidden>
+        </label>
+      </span>
+    </label>
+    <label class="ss-field">
+      <span>{{localize "SOUNDSTAGE.ButtonColor"}}</span>
+      <input type="color" class="ss-color-input" data-ss-inspector-color value="{{selectedButton.color}}">
+    </label>
+    <label class="ss-field">
+      <span>{{localize "SOUNDSTAGE.Group"}}</span>
+      <select data-ss-inspector-group>
+        {{#each inspectorGroupOptions}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}
+      </select>
+    </label>
+    <label class="ss-field">
+      <span>{{localize "SOUNDSTAGE.Tags"}}</span>
+      <input type="text" class="ss-search ss-search-compact" data-ss-inspector-tags value="{{selectedButton.tagsText}}" maxlength="240" placeholder="{{localize "SOUNDSTAGE.TagsHint"}}">
+    </label>
+  </div>
+  <div class="ss-inspector-actions">
+    <button type="button" class="ss-btn ss-btn-small {{#if selectedButton.isPreviewActive}}active{{/if}}" data-action="sfxPreview" data-button-id="{{selectedButton.id}}"><i class="fa-solid fa-play" aria-hidden="true"></i> {{localize "SOUNDSTAGE.Preview"}}</button>
+    <button type="button" class="ss-btn ss-btn-small {{#if selectedButton.favorite}}active{{/if}}" data-action="sfxFavorite" data-button-id="{{selectedButton.id}}"><i class="fa-solid fa-star" aria-hidden="true"></i> {{localize "SOUNDSTAGE.Favorite"}}</button>
+    <button type="button" class="ss-btn ss-btn-small" data-action="sfxMove" data-direction="up" data-button-id="{{selectedButton.id}}" {{#unless selectedButton.canMoveUp}}disabled{{/unless}} title="{{localize "SOUNDSTAGE.MoveUp"}}" aria-label="{{localize "SOUNDSTAGE.MoveUp"}}"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+    <button type="button" class="ss-btn ss-btn-small" data-action="sfxMove" data-direction="down" data-button-id="{{selectedButton.id}}" {{#unless selectedButton.canMoveDown}}disabled{{/unless}} title="{{localize "SOUNDSTAGE.MoveDown"}}" aria-label="{{localize "SOUNDSTAGE.MoveDown"}}"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
+    <button type="button" class="ss-btn ss-btn-small ss-btn-danger" data-action="sfxDelete" data-button-id="{{selectedButton.id}}"><i class="fa-solid fa-trash" aria-hidden="true"></i> {{localize "SOUNDSTAGE.DeleteButton"}}</button>
+    <button type="button" class="ss-btn ss-btn-small ss-btn-primary" data-action="sfxSave">{{localize "SOUNDSTAGE.Save"}}</button>
+  </div>
+</section>

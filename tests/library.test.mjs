@@ -147,6 +147,38 @@ test("Library button favorites, tags, reference labels and groups", async () => 
   assert.equal(library.getAssets({ tags: ["storm"] }).length, 2);
 });
 
+test("Library filters assets by folder, unfiled bucket and category; folder tree is cycle-safe", async () => {
+  const store = makeCatalog();
+  const catalog = await store.loadCatalog();
+  catalog.folders.a = { id: "a", name: "A", parentId: null, sortOrder: 1 };
+  catalog.folders.b = { id: "b", name: "B", parentId: "a", sortOrder: 1 };
+  catalog.folders.c = { id: "c", name: "C", parentId: "b", sortOrder: 1 };
+  // Legacy cyclic pair (x <-> y) must not recurse forever or leak into the tree.
+  catalog.folders.x = { id: "x", name: "X", parentId: "y", sortOrder: 1 };
+  catalog.folders.y = { id: "y", name: "Y", parentId: "x", sortOrder: 1 };
+  catalog.assets.a1 = { id: "a1", name: "Rain", folderId: "a", categories: ["ambience"], tags: ["storm"] };
+  catalog.assets.a2 = { id: "a2", name: "Sword", folderId: "b", categories: ["sfx"], tags: [] };
+  catalog.assets.a3 = { id: "a3", name: "Theme", categories: ["music"], tags: [] };
+
+  const library = new Library(store);
+  library.rebuildIndexes();
+
+  assert.deepEqual(library.getAssets({ folderId: "a" }).map((asset) => asset.id), ["a1"]);
+  assert.deepEqual(library.getAssets({ folderId: "b" }).map((asset) => asset.id), ["a2"]);
+  assert.deepEqual(library.getAssets({ folderId: "__none__" }).map((asset) => asset.id), ["a3"]);
+  assert.deepEqual(library.getAssets({ categories: ["ambience"] }).map((asset) => asset.id), ["a1"]);
+  assert.deepEqual(library.getAssets({ folderId: "b", categories: ["music"] }), []);
+
+  const tree = library.getFolderTree();
+  assert.deepEqual(tree.map((folder) => folder.id), ["a"]);
+  assert.deepEqual(tree[0].children.map((folder) => folder.id), ["b"]);
+  assert.deepEqual(tree[0].children[0].children.map((folder) => folder.id), ["c"]);
+  assert.equal(library.getFolderDescendantIds("a").has("b"), true);
+  assert.equal(library.getFolderDescendantIds("a").has("c"), true);
+  assert.equal(library.getFolderDescendantIds("a").has("a"), false);
+  assert.equal(library.getFolderDescendantIds("x").has("y"), true);
+});
+
 test("WorldStore applyStoredCatalog only accepts newer valid catalogs", async () => {
   const store = makeCatalog();
   await store.loadCatalog();

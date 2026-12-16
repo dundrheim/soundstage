@@ -130,6 +130,9 @@ export function installFakeFoundry(overrides = {}) {
     render() { this._renders++; return Promise.resolve(this); }
     async close() { this.rendered = false; }
     minimize() {}
+    _configureRenderParts() {
+      return JSON.parse(JSON.stringify(this.constructor.PARTS ?? {}));
+    }
   }
   globalThis.foundry = {
     applications: {

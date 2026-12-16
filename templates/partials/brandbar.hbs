@@ -1,0 +1,17 @@
+<header class="ss-brandbar">
+  <div class="ss-brand">
+    <span class="ss-logo" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
+    <div class="ss-brand-text">
+      <h1 class="ss-title">Soundstage</h1>
+      <small class="ss-subtitle">{{localize "SOUNDSTAGE.Subtitle"}}</small>
+    </div>
+  </div>
+  <div class="ss-ui-mode-toggle" role="group" aria-label="{{localize "SOUNDSTAGE.UiMode"}}">
+    <button type="button" class="ss-ui-mode-btn {{#if isStudio}}active{{/if}}" data-action="uiModeChange" data-mode="studio" aria-pressed="{{#if isStudio}}true{{else}}false{{/if}}"><i class="fa-solid fa-pen-ruler" aria-hidden="true"></i> {{localize "SOUNDSTAGE.ModeStudio"}}</button>
+    <button type="button" class="ss-ui-mode-btn {{#unless isStudio}}active{{/unless}}" data-action="uiModeChange" data-mode="live" aria-pressed="{{#unless isStudio}}true{{else}}false{{/unless}}"><i class="fa-solid fa-tower-broadcast" aria-hidden="true"></i> {{localize "SOUNDSTAGE.ModeLive"}}</button>
+  </div>
+  <div class="ss-mode-toggle" role="group" aria-label="{{localize "SOUNDSTAGE.AudioMode"}}">
+    <button type="button" class="ss-mode-btn {{#unless isNative}}active{{/unless}}" data-action="modeToggle" data-mode="soundstage" aria-pressed="{{#if isNative}}false{{else}}true{{/if}}">{{localize "SOUNDSTAGE.ModeSoundstage"}}</button>
+    <button type="button" class="ss-mode-btn {{#if isNative}}active{{/if}}" data-action="modeToggle" data-mode="native" aria-pressed="{{#if isNative}}true{{else}}false{{/if}}">{{localize "SOUNDSTAGE.ModeNative"}}</button>
+  </div>
+</header>

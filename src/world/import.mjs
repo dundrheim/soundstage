@@ -18,35 +18,71 @@ export class ImportManager {
    * Upload files to the world data source and register them in the catalog.
    * Foundry v14 signature: FilePicker.implementation.upload(source, path, file, body={}, options={})
    * (foundry.mjs 33752). One file per request; every item reports its own result (R-06).
+   * Files may carry a relative path (folder import / dropped folders): the path is mirrored in the
+   * data source and in logical library subfolders under `targetFolderId`. Files pointing to an
+   * already registered locator are reused instead of uploaded again (no duplicate physical files).
    * @param {File[]} files
    * @param {string|null} [targetFolderId]
+   * @param {{categories?: string[], tags?: string[]}} [options]
    * @returns {Promise<Object[]>}
    */
-  async importFiles(files, targetFolderId = null) {
+  async importFiles(files, targetFolderId = null, options = {}) {
     const results = [];
     const catalog = this.worldStore.getCatalog();
-    const uploadPath = `worlds/${game.world?.id ?? "world"}/soundstage`;
+    const uploadRoot = `worlds/${game.world?.id ?? "world"}/soundstage`;
     let hasChanges = false;
 
     const picker = foundry.applications.apps.FilePicker.implementation;
-    await this._ensureDirectory(picker, uploadPath);
+    await this._ensureDirectory(picker, uploadRoot);
+
+    const categories = Array.isArray(options.categories)
+      ? this._sanitizeCategories(options.categories)
+      : ["sfx"];
+    const tags = Array.isArray(options.tags) ? this._sanitizeTags(options.tags) : [];
 
     for (const file of files) {
+      const rawRelative = typeof file?.relativePath === "string"
+        ? file.relativePath
+        : (typeof file?.webkitRelativePath === "string" ? file.webkitRelativePath : "");
+      const relativePath = rawRelative.replace(/\\/g, "/").replace(/^\/+/, "");
+      const segments = relativePath.split("/").filter(Boolean);
+      const fileName = segments.length ? segments[segments.length - 1] : (file?.name ?? "");
+      const itemId = relativePath || file?.name || "file";
+
       try {
+        const directorySegments = segments.slice(0, -1);
+        let folderId = targetFolderId;
+        let uploadPath = uploadRoot;
+
+        if (directorySegments.length) {
+          const ensured = this._ensureCatalogFolderPath(directorySegments, targetFolderId);
+          folderId = ensured.folderId;
+          if (ensured.created) hasChanges = true;
+          uploadPath = [uploadRoot, ...directorySegments].join("/");
+          await this._ensureNestedDirectory(picker, uploadRoot, directorySegments);
+        }
+
+        const expectedLocator = `${uploadPath}/${fileName}`;
+        const existing = Object.values(catalog.assets ?? {}).find((asset) => asset?.locator === expectedLocator);
+        if (existing) {
+          results.push({ itemId, status: "registered", assetId: existing.id, existing: true });
+          continue;
+        }
+
         const uploadResult = await picker.upload("data", uploadPath, file);
 
         if (!uploadResult?.path) {
-          results.push({ itemId: file.name, status: "failed", error: "Upload failed" });
+          results.push({ itemId, status: "failed", error: "Upload failed" });
           continue;
         }
 
         const assetId = this.worldStore.generateId("asset");
         const asset = {
           id: assetId,
-          name: file.name.replace(/\.[^/.]+$/, ""),
-          folderId: targetFolderId,
-          tags: [],
-          categories: ["sfx"],
+          name: fileName.replace(/\.[^/.]+$/, ""),
+          folderId,
+          tags: [...tags],
+          categories: [...categories],
           origin: "upload",
           locator: uploadResult.path,
           ownership: "managed",
@@ -58,10 +94,9 @@ export class ImportManager {
         catalog.assets[assetId] = asset;
         hasChanges = true;
 
-        results.push({ itemId: file.name, status: "registered", assetId });
-
+        results.push({ itemId, status: "registered", assetId });
       } catch (error) {
-        results.push({ itemId: file.name, status: "failed", error: error.message });
+        results.push({ itemId, status: "failed", error: error.message });
       }
     }
 
@@ -73,12 +108,87 @@ export class ImportManager {
     return results;
   }
 
+  /**
+   * Sanitize channel categories against the known audio channels.
+   * @param {string[]} raw
+   * @returns {string[]}
+   * @private
+   */
+  _sanitizeCategories(raw) {
+    const allowed = ["sfx", "ambience", "music"];
+    const categories = [];
+    for (const value of raw) {
+      const category = String(value ?? "").trim().toLowerCase();
+      if (allowed.includes(category) && !categories.includes(category)) categories.push(category);
+    }
+    return categories;
+  }
+
+  /**
+   * Sanitize tag strings using the same limits as updateAsset.
+   * @param {string[]} raw
+   * @returns {string[]}
+   * @private
+   */
+  _sanitizeTags(raw) {
+    const tags = [];
+    for (const value of raw) {
+      const tag = String(value ?? "").trim();
+      if (!tag || tag.length > 30 || tags.includes(tag)) continue;
+      tags.push(tag);
+    }
+    return tags;
+  }
+
+  /**
+   * Find or create logical subfolders for relative path segments under a parent folder.
+   * The created folders are persisted by the caller's catalog save.
+   * @param {string[]} segments
+   * @param {string|null} baseFolderId
+   * @returns {{folderId: string|null, created: boolean}}
+   * @private
+   */
+  _ensureCatalogFolderPath(segments, baseFolderId) {
+    const catalog = this.worldStore.getCatalog();
+    catalog.folders ??= {};
+    let parentId = baseFolderId ?? null;
+    let created = false;
+    for (const raw of segments) {
+      const name = String(raw ?? "").trim().slice(0, 80) || "Folder";
+      const existing = Object.values(catalog.folders).find(
+        (folder) => (folder.parentId ?? null) === parentId
+          && String(folder.name ?? "").toLowerCase() === name.toLowerCase()
+      );
+      if (existing) {
+        parentId = existing.id;
+        continue;
+      }
+      const folderId = this.worldStore.generateId("folder");
+      const siblings = Object.values(catalog.folders).filter((folder) => (folder.parentId ?? null) === parentId);
+      const sortOrder = siblings.reduce((max, folder) => Math.max(max, Number(folder.sortOrder) || 0), 0) + 1;
+      catalog.folders[folderId] = { id: folderId, name, parentId, sortOrder };
+      parentId = folderId;
+      created = true;
+    }
+    return { folderId: parentId, created };
+  }
+
 
   async importUrl(url, options = {}) {
     try {
       const parsed = new URL(url);
       if (!["http:", "https:"].includes(parsed.protocol)) {
         return { itemId: url, status: "failed", error: "Invalid protocol" };
+      }
+
+      const catalog = this.worldStore.getCatalog();
+      const folderId = options.folderId || null;
+      if (folderId && !catalog.folders?.[folderId]) {
+        return { itemId: url, status: "failed", error: "Folder not found" };
+      }
+      const existing = Object.values(catalog.assets ?? {}).find((asset) => asset?.locator === url);
+      if (existing) {
+        return { itemId: url, status: "registered", assetId: existing.id, existing: true };
       }
 
       const response = await fetch(url, { method: "HEAD" });
@@ -95,9 +205,9 @@ export class ImportManager {
       const asset = {
         id: assetId,
         name: options.name || parsed.pathname.split("/").pop() || "URL Audio",
-        folderId: options.folderId || null,
-        tags: options.tags || [],
-        categories: options.categories || ["music"],
+        folderId,
+        tags: Array.isArray(options.tags) ? this._sanitizeTags(options.tags) : [],
+        categories: Array.isArray(options.categories) ? this._sanitizeCategories(options.categories) : ["music"],
         origin: "url",
         locator: url,
         ownership: "external",
@@ -106,7 +216,6 @@ export class ImportManager {
         metadata: {}
       };
 
-      const catalog = this.worldStore.getCatalog();
       catalog.assets[assetId] = asset;
       await this._saveCatalog();
       this.library.rebuildIndexes();
@@ -128,36 +237,42 @@ export class ImportManager {
 
     const entryResults = [];
     const entryIds = [];
-    
+
     for (const sound of sounds) {
       if (!sound.path) continue;
-      
-      const assetId = this.worldStore.generateId("asset");
-      const asset = {
-        id: assetId,
-        name: sound.name || sound.path.split("/").pop(),
-        folderId: null,
-        tags: [],
-        categories: ["music"],
-        origin: "native",
-        locator: sound.path,
-        ownership: "native",
-        duration: null,
-        format: null,
-        metadata: { nativeSoundId: sound._id }
-      };
 
-      catalog.assets[assetId] = asset;
-      
+      // Reuse an existing asset that already references the same file instead of duplicating it.
+      const existing = Object.values(catalog.assets ?? {})
+        .find((candidate) => candidate?.locator === sound.path);
+      let assetId = existing?.id;
+      let asset = existing;
+      if (!assetId) {
+        assetId = this.worldStore.generateId("asset");
+        asset = {
+          id: assetId,
+          name: sound.name || sound.path.split("/").pop(),
+          folderId: null,
+          tags: [],
+          categories: ["music"],
+          origin: "native",
+          locator: sound.path,
+          ownership: "native",
+          duration: null,
+          format: null,
+          metadata: { nativeSoundId: sound._id }
+        };
+        catalog.assets[assetId] = asset;
+      }
+
       const entryId = this.worldStore.generateId("entry");
       const entry = {
         id: entryId,
         assetId,
-        label: asset.name
+        label: sound.name || asset.name
       };
       catalog.playlistEntries[entryId] = entry;
       entryIds.push(entryId);
-      entryResults.push({ assetId, entryId, label: asset.name });
+      entryResults.push({ assetId, entryId, label: entry.label, existing: Boolean(existing) });
     }
 
     const playlistIdNew = this.worldStore.generateId("playlist");
@@ -427,9 +542,9 @@ export class ImportManager {
   }
 
   /**
-   * Update logical asset metadata (name/tags). Never touches physical files.
+   * Update logical asset metadata (name/tags/folder/categories). Never touches physical files.
    * @param {string} assetId
-   * @param {{name?: string, tags?: string[]}} patch
+   * @param {{name?: string, tags?: string[], folderId?: string|null, categories?: string[]}} patch
    */
   async updateAsset(assetId, patch = {}) {
     if (!game.user?.isGM) return { success: false, error: "Permission denied" };
@@ -453,10 +568,75 @@ export class ImportManager {
       }
       next.tags = tags;
     }
+    if (patch.folderId !== undefined) {
+      const folderId = patch.folderId || null;
+      if (folderId && !catalog.folders?.[folderId]) return { success: false, error: "Folder not found" };
+      next.folderId = folderId;
+    }
+    if (patch.categories !== undefined) {
+      if (!Array.isArray(patch.categories)) return { success: false, error: "Invalid categories" };
+      const allowed = ["sfx", "ambience", "music"];
+      const categories = [];
+      for (const raw of patch.categories) {
+        const category = String(raw ?? "").trim().toLowerCase();
+        if (!allowed.includes(category)) return { success: false, error: "Invalid category" };
+        if (!categories.includes(category)) categories.push(category);
+      }
+      next.categories = categories;
+    }
     catalog.assets[assetId] = next;
     await this._saveCatalog();
     this.library.rebuildIndexes();
     return { success: true, asset: next };
+  }
+
+  /**
+   * Create a logical library folder (never touches files). GM structural edit (R-05).
+   * @param {string} name
+   * @param {string|null} [parentId=null]
+   */
+  async createFolder(name, parentId = null) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    catalog.folders ??= {};
+    const label = String(name ?? "").trim();
+    if (!label || label.length > 80) return { success: false, error: "Invalid name" };
+    const parent = parentId || null;
+    if (parent && !catalog.folders[parent]) return { success: false, error: "Parent folder not found" };
+    const siblings = Object.values(catalog.folders).filter((folder) => (folder.parentId ?? null) === parent);
+    if (siblings.some((folder) => String(folder.name ?? "").toLowerCase() === label.toLowerCase())) {
+      return { success: false, error: "Folder already exists" };
+    }
+    const folderId = this.worldStore.generateId("folder");
+    const sortOrder = siblings.reduce((max, folder) => Math.max(max, Number(folder.sortOrder) || 0), 0) + 1;
+    const folder = { id: folderId, name: label, parentId: parent, sortOrder };
+    catalog.folders[folderId] = folder;
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, folderId, folder };
+  }
+
+  /**
+   * Rename a logical library folder (never touches assets or files).
+   * @param {string} folderId
+   * @param {string} name
+   */
+  async renameFolder(folderId, name) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const folder = catalog.folders?.[folderId];
+    if (!folder) return { success: false, error: "Folder not found" };
+    const label = String(name ?? "").trim();
+    if (!label || label.length > 80) return { success: false, error: "Invalid name" };
+    const duplicate = Object.values(catalog.folders)
+      .some((other) => other.id !== folderId
+        && (other.parentId ?? null) === (folder.parentId ?? null)
+        && String(other.name ?? "").toLowerCase() === label.toLowerCase());
+    if (duplicate) return { success: false, error: "Folder already exists" };
+    catalog.folders[folderId] = { ...folder, name: label };
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, folder: catalog.folders[folderId] };
   }
 
   /**
@@ -1009,6 +1189,53 @@ export class ImportManager {
     return this.reorderPlaylistEntries(playlistId, order);
   }
 
+  /**
+   * Move a logical library folder under another parent (or to the root), rejecting cycles.
+   * @param {string} folderId
+   * @param {string|null} [parentId=null]
+   */
+  async moveFolder(folderId, parentId = null) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const folder = catalog.folders?.[folderId];
+    if (!folder) return { success: false, error: "Folder not found" };
+    const parent = parentId || null;
+    if (parent === folderId) return { success: false, error: "Invalid move" };
+    if (parent && !catalog.folders[parent]) return { success: false, error: "Parent folder not found" };
+    if (parent && this.library.getFolderDescendantIds(folderId).has(parent)) {
+      return { success: false, error: "Invalid move" };
+    }
+    if ((folder.parentId ?? null) === parent) return { success: true, folder };
+    const siblings = Object.values(catalog.folders)
+      .filter((other) => other.id !== folderId && (other.parentId ?? null) === parent);
+    if (siblings.some((other) => String(other.name ?? "").toLowerCase() === String(folder.name ?? "").toLowerCase())) {
+      return { success: false, error: "Folder already exists" };
+    }
+    const sortOrder = siblings.reduce((max, other) => Math.max(max, Number(other.sortOrder) || 0), 0) + 1;
+    catalog.folders[folderId] = { ...folder, parentId: parent, sortOrder };
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, folder: catalog.folders[folderId] };
+  }
+
+  /**
+   * Move a logical asset to another folder (or to the root); files are never moved or copied.
+   * @param {string} assetId
+   * @param {string|null} [folderId=null]
+   */
+  async moveAsset(assetId, folderId = null) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const asset = catalog.assets?.[assetId];
+    if (!asset) return { success: false, error: "Asset not found" };
+    const folder = folderId || null;
+    if (folder && !catalog.folders?.[folder]) return { success: false, error: "Folder not found" };
+    catalog.assets[assetId] = { ...asset, folderId: folder };
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, assetId, folderId: folder, fileMoved: false };
+  }
+
   async _ensureDirectory(picker, path) {
     this._ensuredDirs ??= new Set();
     if (this._ensuredDirs.has(path)) return;
@@ -1018,6 +1245,29 @@ export class ImportManager {
       // Existing directory or insufficient permission; the upload result reports real failures.
     }
     this._ensuredDirs.add(path);
+  }
+
+  /**
+   * Ensure nested subdirectories exist under an already ensured root (folder import).
+   * FilePicker.createDirectory creates a single level per call (Foundry 14.371).
+   * @param {object} picker
+   * @param {string} root
+   * @param {string[]} segments
+   * @private
+   */
+  async _ensureNestedDirectory(picker, root, segments) {
+    this._ensuredDirs ??= new Set();
+    let current = root;
+    for (const segment of segments) {
+      current = `${current}/${segment}`;
+      if (this._ensuredDirs.has(current)) continue;
+      try {
+        await picker.createDirectory("data", current);
+      } catch (error) {
+        // Existing directory or insufficient permission; the upload result reports real failures.
+      }
+      this._ensuredDirs.add(current);
+    }
   }
 
   async _saveCatalog() {

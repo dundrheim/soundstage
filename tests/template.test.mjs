@@ -7,12 +7,31 @@ import { createRequire } from "node:module";
 const foundryHandlebars = "/home/crw/Downloads/FoundryVTT-Linux-14.371/resources/app/node_modules/handlebars";
 const hasHandlebars = existsSync(foundryHandlebars);
 
-function renderConsole(context) {
+const PARTIALS = ["brandbar", "director", "sfx-panel", "sfx-inspector", "ambience-panel", "music-panel"];
+
+function registerPartials(Handlebars) {
+  for (const name of PARTIALS) {
+    const source = readFileSync(new URL(`../templates/partials/${name}.hbs`, import.meta.url), "utf8");
+    const id = `modules/soundstage/templates/partials/${name}.hbs`;
+    Handlebars.registerPartial(id, Handlebars.compile(source, { preventIndent: true }));
+  }
+}
+
+function renderTemplate(file, context) {
   const require = createRequire(`${foundryHandlebars}/`);
   const Handlebars = require(foundryHandlebars);
   Handlebars.registerHelper("localize", (key) => key);
-  const source = readFileSync(new URL("../templates/console.hbs", import.meta.url), "utf8");
+  registerPartials(Handlebars);
+  const source = readFileSync(new URL(file, import.meta.url), "utf8");
   return Handlebars.compile(source, { preventIndent: true })(context);
+}
+
+function renderConsole(context) {
+  return renderTemplate("../templates/console.hbs", context);
+}
+
+function renderStudio(context) {
+  return renderTemplate("../templates/studio.hbs", context);
 }
 
 function baseContext() {
@@ -304,4 +323,107 @@ test("console.hbs renders music controls, tracks, queue and protects structural 
   assert.ok(monitorHtml.includes('data-action="pause"'));
   assert.ok(monitorHtml.includes('data-action="next"'));
   assert.ok(monitorHtml.includes('data-action="stop"'));
+});
+
+function studioContext() {
+  return {
+    ...baseContext(),
+    uiMode: "studio",
+    isStudio: true,
+    isLive: false,
+    showGridEdit: true,
+    folders: [{
+      id: "f1", name: "Combat", depth: 0, selected: false, count: 2,
+      parentOptions: [{ id: "", name: "(Root)", selected: true }, { id: "f2", name: "Ambience", selected: false }]
+    }],
+    folderFilter: "",
+    categoryOptions: [{ id: "", name: "All channels", selected: true }],
+    selectedAsset: {
+      id: "a1", name: "Rain", tagsText: "storm", folderId: "f1", origin: "upload",
+      ownership: "managed", locator: "worlds/test/soundstage/rain.ogg", favorite: true,
+      referenceCount: 1, hasReferences: true, references: ["button:Rain (b1)"],
+      categoryOptions: [{ id: "sfx", name: "SFX", checked: true }]
+    },
+    assetFolderOptions: [{ id: "", name: "No folder", selected: false }, { id: "f1", name: "Combat", selected: true }],
+    importResults: [{ itemId: "rain.ogg", status: "registered", ok: true, failed: false, message: "" },
+      { itemId: "broken.ogg", status: "failed", ok: false, failed: true, message: "Upload failed" }],
+    libraryAssets: [{
+      id: "a1", name: "Rain", categoryText: "sfx", folderName: "Combat", tagsText: "storm",
+      favorite: true, selected: true, referenceCount: 1
+    }],
+    libraryTagOptions: [{ id: "storm", name: "storm", selected: false }]
+  };
+}
+
+test("studio.hbs renders tree, library import surfaces, reused editors and Inspector", { skip: !hasHandlebars }, () => {
+  const html = renderStudio(studioContext());
+  assert.ok(html.includes('data-ui-mode="studio"'));
+  assert.ok(html.includes('data-action="uiModeChange"'));
+  assert.ok(html.includes('data-mode="studio"'));
+  assert.ok(html.includes('data-mode="live"'));
+  // Left: folder tree/navigation.
+  assert.ok(html.includes("data-studio-tree"));
+  assert.ok(html.includes('data-action="folderSelect"'));
+  assert.ok(html.includes('data-action="folderCreate"'));
+  assert.ok(html.includes('data-action="folderRename"'));
+  assert.ok(html.includes("data-ss-folder-parent"));
+  assert.ok(html.includes("data-ss-folder-rename-input"));
+  assert.ok(html.includes("Combat"));
+  // Center: library + import + per-item feedback + reused channel editors.
+  assert.ok(html.includes("data-ss-library-drop"));
+  assert.ok(html.includes("data-ss-import"));
+  assert.ok(html.includes("data-ss-import-folder"));
+  assert.ok(html.includes("webkitdirectory"));
+  assert.ok(html.includes("data-ss-import-url"));
+  assert.ok(html.includes('data-action="importUrl"'));
+  assert.ok(html.includes("data-import-results"));
+  assert.ok(html.includes("broken.ogg"));
+  assert.ok(html.includes("Upload failed"));
+  assert.ok(html.includes('data-action="sfxAdd"'));
+  assert.ok(html.includes('data-action="ambienceLayerAdd"'));
+  assert.ok(html.includes('data-action="musicEntryAdd"'));
+  assert.ok(html.includes('data-action="assetDelete"'));
+  assert.ok(html.includes("data-tab-panel=\"sfx\""));
+  assert.ok(html.includes("data-tab-panel=\"ambience\""));
+  assert.ok(html.includes("data-tab-panel=\"music\""));
+  assert.ok(html.includes('data-action="musicPlaylistCreate"'));
+  assert.ok(html.includes('data-action="ambienceMixCreate"'));
+  assert.ok(html.includes('data-action="groupCreate"'));
+  // Right: Inspector of the selected asset + reused SFX inspector capability.
+  assert.ok(html.includes("data-studio-inspector"));
+  assert.ok(html.includes("data-asset-inspector"));
+  assert.ok(html.includes("data-ss-asset-name"));
+  assert.ok(html.includes("data-ss-asset-tags"));
+  assert.ok(html.includes("data-ss-asset-folder"));
+  assert.ok(html.includes("data-ss-asset-category"));
+  assert.ok(html.includes("button:Rain (b1)"));
+  assert.ok(html.includes('data-action="assetSave"'));
+  assert.ok(html.includes('data-action="sfxPreview"'));
+  assert.ok(html.includes('data-action="assetFavorite"'));
+  assert.equal(html.includes("{{"), false);
+  assert.ok(html.startsWith("<section class=\"ss-part-root\">"));
+  // No fake Soundscape/Automation studio editors were introduced in RF09.
+  assert.equal(html.includes('data-action="soundscapeCreate"'), false);
+  assert.equal(html.includes('data-action="automationCreate"'), false);
+});
+
+test("studio.hbs protects structural editing for non-GM and disables deletion of referenced assets", { skip: !hasHandlebars }, () => {
+  const context = studioContext();
+  const player = renderStudio({
+    ...context,
+    userIsGM: false,
+    showGridEdit: false,
+    libraryAssets: [{ ...context.libraryAssets[0], referenceCount: 2 }]
+  });
+  assert.equal(player.includes('data-action="folderCreate"'), false);
+  assert.equal(player.includes('data-action="folderRename"'), false);
+  assert.equal(player.includes('data-ss-import-folder'), false);
+  assert.equal(player.includes('data-action="importUrl"'), false);
+  assert.equal(player.includes('data-action="assetSave"'), false);
+  assert.equal(player.includes('data-action="sfxPreview"'), false);
+
+  const gm = renderStudio(context);
+  const deleteButtons = gm.match(/data-action="assetDelete"[^>]*/g) || [];
+  assert.ok(deleteButtons.length >= 1);
+  assert.ok(deleteButtons.some((tag) => tag.includes("disabled")), "referenced asset delete must be disabled");
 });

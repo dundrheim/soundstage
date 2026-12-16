@@ -424,6 +424,164 @@ test("addAssetToSoundboard creates the default board and one SFX button per asse
   assert.equal(missing.success, false);
 });
 
+test("folders can be created, renamed and moved without cycles; assets move logically", async () => {
+  const { importer, store, uploaded } = await setup();
+  const [imported] = await importer.importFiles([{ name: "rain.ogg", size: 5, type: "audio/ogg" }]);
+
+  const combat = await importer.createFolder("Combat");
+  assert.equal(combat.success, true);
+  const weather = await importer.createFolder("Weather", combat.folderId);
+  assert.equal(weather.success, true);
+  assert.equal(weather.folder.parentId, combat.folderId);
+  assert.equal((await importer.createFolder("combat")).error, "Folder already exists");
+  assert.equal((await importer.createFolder("X", "missing")).error, "Parent folder not found");
+  assert.equal((await importer.createFolder("   ")).error, "Invalid name");
+
+  const renamed = await importer.renameFolder(weather.folderId, "Storm");
+  assert.equal(renamed.success, true);
+  assert.equal(store.getCatalog().folders[weather.folderId].name, "Storm");
+  assert.equal((await importer.renameFolder("missing", "Nope")).error, "Folder not found");
+
+  const movedToRoot = await importer.moveFolder(weather.folderId, null);
+  assert.equal(movedToRoot.success, true);
+  assert.equal(store.getCatalog().folders[weather.folderId].parentId, null);
+  assert.equal((await importer.moveFolder(combat.folderId, combat.folderId)).error, "Invalid move");
+  assert.equal((await importer.moveFolder(combat.folderId, "missing")).error, "Parent folder not found");
+
+  const nested = await importer.createFolder("Inner", combat.folderId);
+  assert.equal((await importer.moveFolder(combat.folderId, nested.folderId)).error, "Invalid move", "descendant cannot become parent");
+  assert.equal((await importer.moveFolder(combat.folderId, weather.folderId)).success, true, "moving to a non-descendant is allowed");
+  await importer.moveFolder(combat.folderId, null);
+
+  const movedAsset = await importer.moveAsset(imported.assetId, combat.folderId);
+  assert.equal(movedAsset.success, true);
+  assert.equal(movedAsset.fileMoved, false);
+  assert.equal(store.getCatalog().assets[imported.assetId].folderId, combat.folderId);
+  assert.equal((await importer.moveAsset(imported.assetId, "missing")).error, "Folder not found");
+  assert.equal((await importer.moveAsset(imported.assetId, null)).folderId, null);
+  assert.equal(uploaded.length, 1, "folder organization never uploads or copies files");
+
+  globalThis.game.user = { id: "player1", isGM: false };
+  assert.equal((await importer.createFolder("Nope")).error, "Permission denied");
+  assert.equal((await importer.renameFolder(combat.folderId, "Nope")).error, "Permission denied");
+  assert.equal((await importer.moveFolder(combat.folderId, null)).error, "Permission denied");
+  assert.equal((await importer.moveAsset(imported.assetId, combat.folderId)).error, "Permission denied");
+});
+
+test("updateAsset validates folder and channel categories", async () => {
+  const { importer, store, library } = await setup();
+  const [imported] = await importer.importFiles([{ name: "wind.ogg", size: 5, type: "audio/ogg" }]);
+  const folder = await importer.createFolder("Ambience");
+
+  const updated = await importer.updateAsset(imported.assetId, {
+    folderId: folder.folderId,
+    categories: ["ambience", "music", "ambience"]
+  });
+  assert.equal(updated.success, true);
+  assert.equal(store.getCatalog().assets[imported.assetId].folderId, folder.folderId);
+  assert.deepEqual(store.getCatalog().assets[imported.assetId].categories, ["ambience", "music"]);
+  assert.deepEqual(library.getAssets({ categories: ["music"] }).map((asset) => asset.id), [imported.assetId]);
+
+  assert.equal((await importer.updateAsset(imported.assetId, { folderId: "missing" })).error, "Folder not found");
+  assert.equal((await importer.updateAsset(imported.assetId, { categories: ["invalid"] })).error, "Invalid category");
+  assert.equal((await importer.updateAsset(imported.assetId, { categories: "sfx" })).error, "Invalid categories");
+  assert.equal((await importer.updateAsset(imported.assetId, { folderId: null })).success, true);
+});
+
+test("recursive folder import mirrors subfolders, reports per item and reuses existing locators", async () => {
+  const { importer, store, library, uploaded, createdDirs } = await setup();
+  const files = [
+    { name: "rain.ogg", relativePath: "Weather/Storm/rain.ogg", size: 5, type: "audio/ogg" },
+    { name: "wind.ogg", webkitRelativePath: "Weather/wind.ogg", size: 5, type: "audio/ogg" },
+    { name: "broken.ogg", relativePath: "Weather/broken.ogg", size: 1, type: "audio/ogg" }
+  ];
+  const originalUpload = foundry.applications.apps.FilePicker.implementation.upload;
+  foundry.applications.apps.FilePicker.implementation.upload = async (source, path, file) => {
+    if (file.name === "broken.ogg") return false;
+    return originalUpload(source, path, file);
+  };
+
+  try {
+    const results = await importer.importFiles(files);
+    assert.equal(results.length, 3);
+    assert.equal(results[0].status, "registered");
+    assert.equal(results[0].itemId, "Weather/Storm/rain.ogg");
+    assert.equal(results[1].status, "registered");
+    assert.equal(results[2].status, "failed");
+    assert.equal(results[2].error, "Upload failed");
+
+    const catalog = store.getCatalog();
+    const weather = Object.values(catalog.folders).find((folder) => folder.name === "Weather");
+    const storm = Object.values(catalog.folders).find((folder) => folder.name === "Storm");
+    assert.ok(weather && storm);
+    assert.equal(storm.parentId, weather.id);
+    const rain = catalog.assets[results[0].assetId];
+    const wind = catalog.assets[results[1].assetId];
+    assert.equal(rain.folderId, storm.id);
+    assert.equal(wind.folderId, weather.id);
+    assert.ok(rain.locator.includes("worlds/test-world/soundstage/Weather/Storm/rain.ogg"));
+    assert.ok(wind.locator.includes("worlds/test-world/soundstage/Weather/wind.ogg"));
+    assert.equal(uploaded.length, 2);
+    assert.ok(createdDirs.some((entry) => entry.path === "worlds/test-world/soundstage/Weather"));
+    assert.ok(createdDirs.some((entry) => entry.path === "worlds/test-world/soundstage/Weather/Storm"));
+    assert.deepEqual(library.getAssets({ folderId: storm.id }).map((asset) => asset.id), [results[0].assetId]);
+
+    // Re-importing the same tree reuses the registered asset without uploading a duplicate file.
+    const again = await importer.importFiles([files[0]]);
+    assert.equal(again[0].status, "registered");
+    assert.equal(again[0].existing, true);
+    assert.equal(again[0].assetId, results[0].assetId);
+    assert.equal(uploaded.length, 2);
+  } finally {
+    foundry.applications.apps.FilePicker.implementation.upload = originalUpload;
+  }
+});
+
+test("URL and native playlist imports reuse existing assets and validate folder/categories", async () => {
+  const { importer, store, uploaded } = await setup();
+  const folder = await importer.createFolder("External");
+  const originalFetch = globalThis.fetch;
+  let first = null;
+
+  try {
+    globalThis.fetch = async () => ({ ok: true, headers: new Map([["content-type", "audio/mpeg"]]) });
+    first = await importer.importUrl("https://example.invalid/song.mp3", { folderId: folder.folderId, categories: ["music", "sfx"] });
+    assert.equal(first.status, "registered");
+    assert.equal(store.getCatalog().assets[first.assetId].folderId, folder.folderId);
+    assert.deepEqual(store.getCatalog().assets[first.assetId].categories, ["music", "sfx"]);
+
+    const duplicate = await importer.importUrl("https://example.invalid/song.mp3");
+    assert.equal(duplicate.status, "registered");
+    assert.equal(duplicate.existing, true);
+    assert.equal(duplicate.assetId, first.assetId);
+
+    const missingFolder = await importer.importUrl("https://example.invalid/other.mp3", { folderId: "missing" });
+    assert.equal(missingFolder.status, "failed");
+    assert.equal(missingFolder.error, "Folder not found");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  const nativePlaylist = {
+    id: "native-2",
+    name: "Native Reuse",
+    sounds: [
+      { _id: "s1", name: "Song", path: "https://example.invalid/song.mp3" },
+      { _id: "s2", name: "Horns", path: "sounds/horns.ogg" }
+    ]
+  };
+  globalThis.game.playlists = new Map([[nativePlaylist.id, nativePlaylist]]);
+  const assetsBefore = Object.keys(store.getCatalog().assets).length;
+  const result = await importer.importNativePlaylist("native-2");
+  assert.equal(result.status, "registered");
+  assert.equal(result.entries.length, 2);
+  assert.equal(Object.keys(store.getCatalog().assets).length, assetsBefore + 1, "only the new path creates an asset");
+  assert.equal(result.entries[0].existing, true);
+  assert.equal(result.entries[0].assetId, first.assetId);
+  assert.equal(result.entries[1].existing, false);
+  assert.equal(uploaded.length, 0, "URL/native imports never upload or copy files");
+});
+
 test("playlist CRUD/reorder is logical, validates order and keeps assets", async () => {
   const { importer, store } = await setup();
   const imported = await importer.importFiles([

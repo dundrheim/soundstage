@@ -75,6 +75,7 @@ export class Library {
    * Get all assets, optionally filtered
    * @param {Object} [filters]
    * @param {string[]} [filters.categories]
+   * @param {string} [filters.folderId] Folder id, or "__none__" for assets without a folder
    * @param {string[]} [filters.tags]
    * @param {string} [filters.query]
    * @param {boolean} [filters.favoritesOnly]
@@ -86,6 +87,12 @@ export class Library {
 
     if (filters.categories?.length) {
       assets = assets.filter(a => filters.categories.some(c => a.categories?.includes(c)));
+    }
+
+    if (filters.folderId === "__none__") {
+      assets = assets.filter(a => !a.folderId);
+    } else if (filters.folderId) {
+      assets = assets.filter(a => a.folderId === filters.folderId);
     }
 
     if (filters.tags?.length) {
@@ -134,12 +141,43 @@ export class Library {
       }
     }
 
-    const buildTree = (folder) => ({
-      ...folder,
-      children: (childrenMap.get(folder.id) || []).sort((a, b) => a.sortOrder - b.sortOrder).map(buildTree)
-    });
+    const visited = new Set();
+    const buildTree = (folder) => {
+      if (!folder || visited.has(folder.id)) return null;
+      visited.add(folder.id);
+      const children = (childrenMap.get(folder.id) || [])
+        .sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0))
+        .map(buildTree)
+        .filter(Boolean);
+      return { ...folder, children };
+    };
 
-    return rootFolders.sort((a, b) => a.sortOrder - b.sortOrder).map(buildTree);
+    return rootFolders
+      .sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0))
+      .map(buildTree)
+      .filter(Boolean);
+  }
+
+  /**
+   * IDs of every descendant folder of a folder (cycle-safe).
+   * @param {string} folderId
+   * @returns {Set<string>}
+   */
+  getFolderDescendantIds(folderId) {
+    const catalog = this.worldStore.getCatalog();
+    const folders = Object.values(catalog.folders ?? {});
+    const descendants = new Set();
+    const queue = [folderId];
+    while (queue.length) {
+      const current = queue.shift();
+      for (const folder of folders) {
+        if ((folder.parentId ?? null) !== current) continue;
+        if (folder.id === folderId || descendants.has(folder.id)) continue;
+        descendants.add(folder.id);
+        queue.push(folder.id);
+      }
+    }
+    return descendants;
   }
 
   /**

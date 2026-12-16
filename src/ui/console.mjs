@@ -10,6 +10,21 @@
 
 const MODULE_ID = 'soundstage';
 const CONSOLE_TEMPLATE = `modules/${MODULE_ID}/templates/console.hbs`;
+const STUDIO_TEMPLATE = `modules/${MODULE_ID}/templates/studio.hbs`;
+const PARTIAL_TEMPLATES = [
+  `modules/${MODULE_ID}/templates/partials/brandbar.hbs`,
+  `modules/${MODULE_ID}/templates/partials/director.hbs`,
+  `modules/${MODULE_ID}/templates/partials/sfx-panel.hbs`,
+  `modules/${MODULE_ID}/templates/partials/sfx-inspector.hbs`,
+  `modules/${MODULE_ID}/templates/partials/ambience-panel.hbs`,
+  `modules/${MODULE_ID}/templates/partials/music-panel.hbs`
+];
+const ASSET_DRAG_MIME = 'application/x-soundstage-asset';
+const STUDIO_CATEGORIES = [
+  { id: 'sfx', label: 'SOUNDSTAGE.TabSfx' },
+  { id: 'ambience', label: 'SOUNDSTAGE.TabAmbience' },
+  { id: 'music', label: 'SOUNDSTAGE.TabMusic' }
+];
 
 const TABS = [
   { id: 'sfx', label: 'SOUNDSTAGE.TabSfx', icon: 'fa-solid fa-bolt' },
@@ -123,6 +138,14 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       musicPlaylistRename: function (event) { return this._onMusicPlaylistRename(event); },
       musicPlaylistDelete: function (event) { return this._onMusicPlaylistDelete(event); },
       musicImportNative: function (event) { return this._onMusicImportNative(event); },
+      uiModeChange: function (event, target) { return this._onUiModeChange(event, target?.dataset?.mode); },
+      assetSelect: function (event, target) { return this._onAssetSelect(event, target?.dataset?.assetId); },
+      assetSave: function (event) { return this._onAssetSave(event); },
+      folderSelect: function (event, target) { return this._onFolderSelect(event, target?.dataset?.folderId ?? null); },
+      folderCreate: function (event) { return this._onFolderCreate(event); },
+      folderRename: function (event, target) { return this._onFolderRename(event, target?.dataset?.folderId); },
+      importUrl: function (event) { return this._onImportUrl(event); },
+      importResultsClear: function () { this._importResults = []; if (this.rendered) this.render(); },
       minimize: function () { return this.minimize(); }
     }
   };
@@ -134,6 +157,12 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   constructor(soundstage) {
     super();
     this.soundstage = soundstage;
+    this._uiMode = 'live';
+    this._selectedAssetId = null;
+    this._folderFilter = null;
+    this._assetCategoryFilter = '';
+    this._importResults = [];
+    this._draggingAssetId = null;
     this._activeTab = 'sfx';
     this._editUnlocked = false;
     this._searchQuery = '';
@@ -164,6 +193,20 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     this._pendingRenderOptions = null;
   }
 
+  /**
+   * Switch the root template between Live (Director Console) and Studio Mode.
+   * Both modes share the same application instance, catalog and audio managers; switching only
+   * re-renders, so playback is never interrupted (R-03).
+   */
+  _configureRenderParts(options) {
+    const parts = super._configureRenderParts(options);
+    if (parts.root) {
+      parts.root.template = this._uiMode === 'studio' ? STUDIO_TEMPLATE : CONSOLE_TEMPLATE;
+      parts.root.templates = [...PARTIAL_TEMPLATES];
+    }
+    return parts;
+  }
+
   /** True while the user is typing a mix name in the Ambience edit bar. */
   _isEditingAmbienceInput() {
     const active = this.element?.ownerDocument?.activeElement;
@@ -178,8 +221,19 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       && active.matches('[data-ss-music-search], [data-ss-music-new], [data-ss-music-name]'));
   }
 
+  /** True while the user is typing in a Studio folder/asset/URL field. */
+  _isEditingStudioInput() {
+    const active = this.element?.ownerDocument?.activeElement;
+    return Boolean(active && typeof active.matches === 'function'
+      && active.matches('[data-ss-folder-new], [data-ss-folder-rename-input], [data-ss-asset-name], [data-ss-asset-tags], [data-ss-import-url]'));
+  }
+
+  _isEditingTextInput() {
+    return this._isEditingAmbienceInput() || this._isEditingMusicInput() || this._isEditingStudioInput();
+  }
+
   render(options = {}) {
-    const editing = this._isEditingAmbienceInput() || this._isEditingMusicInput();
+    const editing = this._isEditingTextInput();
     if ((this._mixerDragChannel !== null || this._layerDragId !== null || editing) && !options?.force) {
       this._renderDeferred = true;
       return Promise.resolve(this);
@@ -196,7 +250,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         const opts = this._pendingRenderOptions;
         this._pendingRenderOptions = null;
         await super.render(opts);
-        const stillEditing = this._isEditingAmbienceInput() || this._isEditingMusicInput();
+        const stillEditing = this._isEditingTextInput();
         if ((this._mixerDragChannel !== null || this._layerDragId !== null || stillEditing) && !opts?.force) {
           this._renderDeferred = true;
           break;
@@ -398,9 +452,9 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     });
   }
 
-  /** Structural SFX editing is only available to a GM after explicit Live edit unlock. */
+  /** Studio Mode is the preparation surface; Live Mode keeps structural editing behind explicit unlock. */
   _canEdit() {
-    return Boolean(game.user?.isGM && this._editUnlocked);
+    return Boolean(game.user?.isGM && (this._uiMode === 'studio' || this._editUnlocked));
   }
 
   _currentBoardId() {
@@ -490,9 +544,55 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     });
 
     const activeSoundscapeId = sessionState?.activeSoundscapeId ?? null;
+    const isStudio = this._uiMode === 'studio';
+    const isLive = !isStudio;
+    const library = this.soundstage.library;
+
+    // Studio folder tree/navigation (same per-world catalog; read-only here).
+    const catalogFolders = catalog.folders ?? {};
+    if (isStudio && this._folderFilter && !catalogFolders[this._folderFilter]) {
+      this._folderFilter = null;
+    }
+    const folderTree = library?.getFolderTree?.() ?? [];
+    const folderAssetCounts = new Map();
+    for (const asset of Object.values(catalog.assets ?? {})) {
+      if (!asset?.folderId) continue;
+      folderAssetCounts.set(asset.folderId, (folderAssetCounts.get(asset.folderId) ?? 0) + 1);
+    }
+    const folderRows = [];
+    const flattenFolders = (nodes, depth) => {
+      for (const node of nodes) {
+        folderRows.push({
+          id: node.id,
+          name: node.name ?? node.id,
+          parentId: node.parentId ?? null,
+          depth,
+          selected: isStudio && this._folderFilter === node.id,
+          count: folderAssetCounts.get(node.id) ?? 0
+        });
+        flattenFolders(node.children ?? [], depth + 1);
+      }
+    };
+    flattenFolders(folderTree, 0);
+    const folders = folderRows.map((folder) => {
+      const descendants = library?.getFolderDescendantIds?.(folder.id) ?? new Set();
+      return {
+        ...folder,
+        parentOptions: [
+          { id: '', name: this._localize('SOUNDSTAGE.FolderRoot'), selected: !folder.parentId },
+          ...folderRows
+            .filter((candidate) => candidate.id !== folder.id && !descendants.has(candidate.id))
+            .map((candidate) => ({
+              id: candidate.id,
+              name: `${'· '.repeat(candidate.depth)}${candidate.name}`,
+              selected: candidate.id === folder.parentId
+            }))
+        ]
+      };
+    });
+    const folderFilterName = this._folderFilter ? (catalogFolders[this._folderFilter]?.name ?? '') : '';
 
     // Library + soundboard projections (SFX Soundboard: personalization, filters, inspector).
-    const library = this.soundstage.library;
     const boardId = sessionState?.boardState?.activeBoardId ?? "default";
     const allActiveVoices = this.soundstage.sfxManager?.getActiveVoices?.() ?? [];
     const activeVoices = allActiveVoices.filter((voice) => voice.origin !== 'preview');
@@ -512,18 +612,92 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       name: tag,
       selected: tag === this._assetTagFilter
     }));
-    const libraryAssets = (library?.getAssets?.({
+    const libraryQuery = {
       query: this._searchQuery,
       tags: this._assetTagFilter ? [this._assetTagFilter] : undefined,
       favoritesOnly: this._assetFavoritesOnly
-    }) ?? []).map((asset) => ({
-      id: asset.id,
-      name: asset.name,
-      category: asset.categories?.[0] ?? "",
-      tags: asset.tags ?? [],
-      tagsText: (asset.tags ?? []).join(', '),
-      favorite: assetFavorites.has(asset.id),
-      referenceCount: library?.getAssetReferences?.(asset.id)?.length ?? 0
+    };
+    // Global search in Studio spans every channel/folder; folder and channel filters apply when browsing.
+    const globalSearch = String(this._searchQuery ?? '').trim();
+    if (isStudio && !globalSearch) {
+      if (this._folderFilter) libraryQuery.folderId = this._folderFilter;
+      if (this._assetCategoryFilter) libraryQuery.categories = [this._assetCategoryFilter];
+    }
+    const libraryAssets = (library?.getAssets?.(libraryQuery) ?? []).map((asset) => {
+      const folder = catalogFolders[asset.folderId] ?? null;
+      return {
+        id: asset.id,
+        name: asset.name,
+        category: asset.categories?.[0] ?? "",
+        categoryText: (asset.categories ?? []).join(', '),
+        categories: asset.categories ?? [],
+        folderId: asset.folderId ?? "",
+        folderName: folder?.name ?? "",
+        origin: asset.origin ?? "",
+        ownership: asset.ownership ?? "",
+        tags: asset.tags ?? [],
+        tagsText: (asset.tags ?? []).join(', '),
+        favorite: assetFavorites.has(asset.id),
+        selected: asset.id === this._selectedAssetId,
+        referenceCount: library?.getAssetReferences?.(asset.id)?.length ?? 0
+      };
+    });
+
+    const selectedAssetRaw = this._selectedAssetId
+      ? (library?.getAsset?.(this._selectedAssetId) ?? null)
+      : null;
+    if (this._selectedAssetId && !selectedAssetRaw) this._selectedAssetId = null;
+    let selectedAsset = null;
+    let assetFolderOptions = [
+      { id: '', name: this._localize('SOUNDSTAGE.NoFolder'), selected: true },
+      ...folderRows.map((folder) => ({
+        id: folder.id,
+        name: `${'· '.repeat(folder.depth)}${folder.name}`,
+        selected: false
+      }))
+    ];
+    if (selectedAssetRaw) {
+      const categories = Array.isArray(selectedAssetRaw.categories) ? selectedAssetRaw.categories : [];
+      const references = library?.getAssetReferences?.(selectedAssetRaw.id) ?? [];
+      const referenceLabels = library?.getAssetReferenceLabels?.(selectedAssetRaw.id) ?? references;
+      selectedAsset = {
+        id: selectedAssetRaw.id,
+        name: selectedAssetRaw.name ?? selectedAssetRaw.id,
+        tagsText: (selectedAssetRaw.tags ?? []).join(', '),
+        folderId: selectedAssetRaw.folderId ?? '',
+        folderName: catalogFolders[selectedAssetRaw.folderId]?.name ?? '',
+        origin: selectedAssetRaw.origin ?? '',
+        ownership: selectedAssetRaw.ownership ?? '',
+        locator: selectedAssetRaw.locator ?? '',
+        favorite: assetFavorites.has(selectedAssetRaw.id),
+        referenceCount: references.length,
+        hasReferences: references.length > 0,
+        references: referenceLabels,
+        categoryOptions: STUDIO_CATEGORIES.map((category) => ({
+          id: category.id,
+          name: this._localize(category.label),
+          checked: categories.includes(category.id)
+        }))
+      };
+      assetFolderOptions = assetFolderOptions.map((option) => ({
+        ...option,
+        selected: option.id === (selectedAssetRaw.folderId ?? '')
+      }));
+    }
+    const categoryOptions = [
+      { id: '', name: this._localize('SOUNDSTAGE.AllChannels'), selected: !this._assetCategoryFilter },
+      ...STUDIO_CATEGORIES.map((category) => ({
+        id: category.id,
+        name: this._localize(category.label),
+        selected: this._assetCategoryFilter === category.id
+      }))
+    ];
+    const importResults = (this._importResults ?? []).map((result) => ({
+      itemId: result.itemId ?? '',
+      status: result.status ?? 'failed',
+      ok: result.status === 'registered',
+      failed: result.status !== 'registered',
+      message: result.error ?? ''
     }));
 
     const board = library?.getSoundboard?.(boardId) ?? null;
@@ -589,7 +763,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
 
     const selectedRaw = this._selectedButtonId ? (library?.getButton?.(this._selectedButtonId) ?? null) : null;
     if (this._selectedButtonId && !selectedRaw) this._selectedButtonId = null;
-    const selectedAsset = selectedRaw ? library?.getAsset?.(selectedRaw.assetId) : null;
+    const selectedButtonAsset = selectedRaw ? library?.getAsset?.(selectedRaw.assetId) : null;
     const selectedPresentation = selectedRaw?.presentation && typeof selectedRaw.presentation === 'object'
       ? selectedRaw.presentation
       : {};
@@ -598,14 +772,14 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       id: selectedRaw.id,
       label: selectedRaw.label,
       assetId: selectedRaw.assetId,
-      assetName: selectedAsset?.name ?? '',
+      assetName: selectedButtonAsset?.name ?? '',
       icon: selectedPresentation.icon ?? '',
       image: selectedPresentation.image ?? '',
       color: /^#[0-9a-f]{6}$/i.test(selectedPresentation.color ?? '') ? selectedPresentation.color : '#f5b544',
       groupId: selectedRaw.groupId ?? '',
-      tagsText: (selectedAsset?.tags ?? []).join(', '),
+      tagsText: (selectedButtonAsset?.tags ?? []).join(', '),
       favorite: buttonFavorites.has(selectedRaw.id),
-      isPreviewActive: Boolean(selectedAsset && previewAssetIds.has(selectedAsset.id)),
+      isPreviewActive: Boolean(selectedButtonAsset && previewAssetIds.has(selectedButtonAsset.id)),
       canMoveUp: selectedOrderIndex > 0,
       canMoveDown: selectedOrderIndex >= 0 && selectedOrderIndex < boardOrder.length - 1
     } : null;
@@ -920,6 +1094,17 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       showGridEdit,
       editUnlocked: this._editUnlocked,
       userIsGM: Boolean(game.user?.isGM),
+      uiMode: this._uiMode,
+      isStudio,
+      isLive,
+      folders,
+      folderFilter: this._folderFilter ?? '',
+      folderFilterName,
+      categoryOptions,
+      categoryFilter: this._assetCategoryFilter ?? '',
+      selectedAsset,
+      assetFolderOptions,
+      importResults,
       sessionSignature: this._sessionUiSignature(sessionState)
     };
   }
@@ -967,7 +1152,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     this.element.querySelectorAll('[data-ss-music-search], [data-ss-music-new], [data-ss-music-name]').forEach((input) => {
       input.addEventListener('focusout', () => {
         setTimeout(() => {
-          if (this._renderDeferred && !this._isEditingMusicInput() && !this._isEditingAmbienceInput() && this.rendered) {
+          if (this._renderDeferred && !this._isEditingTextInput() && this.rendered) {
             this._renderDeferred = false;
             this.render();
           }
@@ -1011,6 +1196,34 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     this.element.querySelectorAll('[data-ss-import]').forEach((input) => {
       input.addEventListener('change', (event) => {
         this._onImportFiles(event, input);
+      });
+    });
+
+    this.element.querySelectorAll('[data-ss-import-folder]').forEach((input) => {
+      input.addEventListener('change', (event) => {
+        this._onImportFolder(event, input);
+      });
+    });
+
+    this.element.querySelectorAll('[data-ss-category-filter]').forEach((select) => {
+      select.addEventListener('change', () => {
+        this._assetCategoryFilter = select.value ?? '';
+        if (this.rendered) this.render();
+      });
+    });
+
+    this.element.querySelectorAll('[data-ss-folder-parent]').forEach((select) => {
+      select.addEventListener('change', () => this._onFolderParentChange(select));
+    });
+
+    this.element.querySelectorAll('[data-ss-folder-new], [data-ss-folder-rename-input], [data-ss-asset-name], [data-ss-asset-tags], [data-ss-import-url]').forEach((input) => {
+      input.addEventListener('focusout', () => {
+        setTimeout(() => {
+          if (this._renderDeferred && !this._isEditingTextInput() && this.rendered) {
+            this._renderDeferred = false;
+            this.render();
+          }
+        }, 0);
       });
     });
 
@@ -1069,6 +1282,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
 
     this._bindDragAndDrop();
     this._bindMusicDragAndDrop();
+    this._bindStudioInteractions();
   }
 
   _bindMusicDragAndDrop() {
@@ -1214,6 +1428,154 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     if (this.rendered) this.render();
   }
 
+  /**
+   * Studio Mode drag & drop: library assets can be dragged onto folder nodes to be organized, and
+   * files/folders dropped on the library or on a folder node are imported into that target (R-05/R-06).
+   */
+  _bindStudioInteractions() {
+    if (!this.element || this._uiMode !== 'studio') return;
+
+    this.element.querySelectorAll('.ss-studio-asset[draggable="true"]').forEach((row) => {
+      const assetId = row.dataset.assetId;
+      row.addEventListener('dragstart', (event) => {
+        if (!this._canEdit() || !assetId) {
+          event.preventDefault();
+          return;
+        }
+        this._draggingAssetId = assetId;
+        row.classList.add('dragging');
+        event.dataTransfer?.setData(ASSET_DRAG_MIME, assetId);
+        event.dataTransfer?.setData('text/plain', assetId);
+        if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+      });
+      row.addEventListener('dragend', () => {
+        this._draggingAssetId = null;
+        row.classList.remove('dragging');
+        this.element?.querySelectorAll?.('.ss-drop-active').forEach((el) => el.classList.remove('ss-drop-active'));
+      });
+    });
+
+    this.element.querySelectorAll('[data-ss-folder-drop]').forEach((zone) => {
+      this._bindStudioDropZone(zone, zone.dataset?.folderId || null);
+    });
+    const libraryZone = this.element.querySelector('[data-ss-library-drop]');
+    if (libraryZone) this._bindStudioDropZone(libraryZone, this._folderFilter || null);
+  }
+
+  _bindStudioDropZone(zone, folderId) {
+    if (!zone?.addEventListener) return;
+    const eventTypes = (event) => Array.from(event.dataTransfer?.types ?? []);
+    zone.addEventListener('dragover', (event) => {
+      const types = eventTypes(event);
+      if (!types.includes('Files') && !types.includes(ASSET_DRAG_MIME)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = types.includes(ASSET_DRAG_MIME) ? 'move' : 'copy';
+      zone.classList?.add('ss-drop-active');
+    });
+    zone.addEventListener('dragleave', () => zone.classList?.remove('ss-drop-active'));
+    zone.addEventListener('drop', async (event) => {
+      const types = eventTypes(event);
+      const draggedAssetId = event.dataTransfer?.getData?.(ASSET_DRAG_MIME)
+        || (types.includes(ASSET_DRAG_MIME) ? this._draggingAssetId : null);
+      if (draggedAssetId) {
+        event.preventDefault();
+        event.stopPropagation?.();
+        this._draggingAssetId = null;
+        zone.classList?.remove('ss-drop-active');
+        await this._moveAssetToFolder(draggedAssetId, folderId);
+        return;
+      }
+      if (!types.includes('Files')) return;
+      event.preventDefault();
+      event.stopPropagation?.();
+      zone.classList?.remove('ss-drop-active');
+      const files = await this._collectDroppedFiles(event.dataTransfer);
+      if (files.length) await this._importDroppedFiles(files, folderId);
+    });
+  }
+
+  /** Recursively collect dropped files, preserving relative folder paths when entries are available. */
+  async _collectDroppedFiles(dataTransfer) {
+    const items = Array.from(dataTransfer?.items ?? []);
+    const entries = items
+      .map((item) => (typeof item?.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null))
+      .filter(Boolean);
+    if (!entries.length) return Array.from(dataTransfer?.files ?? []);
+
+    const files = [];
+    const walk = async (entry, prefix) => {
+      if (entry.isFile) {
+        const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+        try {
+          Object.defineProperty(file, 'relativePath', { value: `${prefix}${file.name}`, configurable: true });
+        } catch (error) {
+          // Some File implementations are not extensible; importFiles falls back to file.name.
+        }
+        files.push(file);
+        return;
+      }
+      if (!entry.isDirectory) return;
+      const reader = entry.createReader();
+      const readBatch = () => new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+      const childPrefix = `${prefix}${entry.name}/`;
+      let batch = await readBatch();
+      while (batch.length) {
+        for (const child of batch) await walk(child, childPrefix);
+        batch = await readBatch();
+      }
+    };
+    for (const entry of entries) {
+      await walk(entry, '');
+    }
+    return files;
+  }
+
+  async _importDroppedFiles(files, folderId = null) {
+    if (!game.user?.isGM || !files?.length) return;
+    try {
+      const results = await this.soundstage.importManager.importFiles(files, folderId);
+      this._recordImportResults(results);
+      this._notifyImportResults(results);
+    } catch (error) {
+      this._recordImportResults([{ itemId: 'drop', status: 'failed', error: error.message }]);
+      this._notify('error', 'SOUNDSTAGE.ImportFailed', error.message);
+    } finally {
+      if (this.rendered) this.render();
+    }
+  }
+
+  async _moveAssetToFolder(assetId, folderId = null) {
+    if (!this._canEdit() || !assetId) return { success: false, error: 'Permission denied' };
+    const result = await this.soundstage.importManager.moveAsset(assetId, folderId ?? null);
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+    else this._notify('info', 'SOUNDSTAGE.AssetMoved');
+    if (this.rendered) this.render();
+    return result;
+  }
+
+  _recordImportResults(results) {
+    const list = (Array.isArray(results) ? results : [results])
+      .filter(Boolean)
+      .map((result) => ({
+        itemId: result.itemId ?? '',
+        status: result.status ?? 'failed',
+        error: result.error ?? ''
+      }));
+    if (!list.length) return;
+    this._importResults = [...(this._importResults ?? []), ...list].slice(-100);
+  }
+
+  _notifyImportResults(results) {
+    const list = Array.isArray(results) ? results.filter(Boolean) : [results].filter(Boolean);
+    if (!list.length) return;
+    const failed = list.filter((result) => result.status !== 'registered');
+    const done = list.length - failed.length;
+    if (done > 0) this._notify('info', 'SOUNDSTAGE.ImportDone', `${done}/${list.length}`);
+    if (failed.length) {
+      this._notify('warn', 'SOUNDSTAGE.ImportFailed', failed.map((item) => `${item.itemId} (${item.error})`).join(', '));
+    }
+  }
+
   _currentSession() {
     return this.soundstage.sessionCoordinator?.getSessionState?.() ?? null;
   }
@@ -1243,20 +1605,141 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   async _onImportFiles(event, input) {
     const files = Array.from(input?.files ?? []);
     if (!files.length) return;
+    const folderId = this._uiMode === 'studio' ? (this._folderFilter || null) : null;
     try {
-      const results = await this.soundstage.importManager.importFiles(files);
-      const failed = results.filter((r) => r.status === "failed");
-      const done = results.length - failed.length;
-      if (done > 0) this._notify("info", "SOUNDSTAGE.ImportDone", `${done}/${results.length}`);
-      if (failed.length) {
-        this._notify("warn", "SOUNDSTAGE.ImportFailed", failed.map((f) => `${f.itemId} (${f.error})`).join(", "));
-      }
+      const results = await this.soundstage.importManager.importFiles(files, folderId);
+      this._recordImportResults(results);
+      this._notifyImportResults(results);
     } catch (error) {
       this._notify("error", "SOUNDSTAGE.ImportFailed", error.message);
     } finally {
       if (input) input.value = "";
       if (this.rendered) this.render();
     }
+  }
+
+  async _onImportFolder(event, input) {
+    const files = Array.from(input?.files ?? []);
+    if (!files.length) return;
+    const folderId = this._folderFilter || null;
+    try {
+      const results = await this.soundstage.importManager.importFiles(files, folderId);
+      this._recordImportResults(results);
+      this._notifyImportResults(results);
+    } catch (error) {
+      this._notify("error", "SOUNDSTAGE.ImportFailed", error.message);
+    } finally {
+      if (input) input.value = "";
+      if (this.rendered) this.render();
+    }
+  }
+
+  /** Import an authorized direct audio URL into the library (R-06; no bypass of source permissions). */
+  async _onImportUrl() {
+    if (!game.user?.isGM || !this.element) return null;
+    const input = this.element.querySelector('[data-ss-import-url]');
+    const url = String(input?.value ?? '').trim();
+    if (!url) return null;
+    try {
+      const result = await this.soundstage.importManager.importUrl(url, {
+        folderId: this._folderFilter || null,
+        categories: this._assetCategoryFilter ? [this._assetCategoryFilter] : undefined
+      });
+      this._recordImportResults([result]);
+      this._notifyImportResults([result]);
+      if (result?.status === 'registered' && input) input.value = '';
+      return result;
+    } catch (error) {
+      this._notify("error", "SOUNDSTAGE.ImportFailed", error.message);
+      return { itemId: url, status: "failed", error: error.message };
+    } finally {
+      if (this.rendered) this.render();
+    }
+  }
+
+  async _onUiModeChange(event, mode) {
+    if (!['live', 'studio'].includes(mode) || mode === this._uiMode) return;
+    this._uiMode = mode;
+    this._selectedAssetId = null;
+    if (mode === 'studio') {
+      this._folderFilter = null;
+      this._assetCategoryFilter = '';
+    } else {
+      this._importResults = [];
+    }
+    if (this.rendered) this.render();
+  }
+
+  async _onAssetSelect(event, assetId) {
+    if (!this._canEdit() || !assetId) return;
+    this._selectedAssetId = this._selectedAssetId === assetId ? null : assetId;
+    if (this.rendered) this.render();
+  }
+
+  async _onAssetSave() {
+    if (!this._canEdit() || !this._selectedAssetId || !this.element) {
+      return { success: false, error: 'Permission denied' };
+    }
+    const assetId = this._selectedAssetId;
+    const read = (selector) => this.element.querySelector(selector)?.value ?? '';
+    const name = read('[data-ss-asset-name]');
+    const tags = read('[data-ss-asset-tags]').split(',').map((tag) => tag.trim()).filter(Boolean);
+    const folderId = read('[data-ss-asset-folder]') || null;
+    const categoryInputs = this.element.querySelectorAll('[data-ss-asset-category]');
+    const categories = [];
+    categoryInputs.forEach?.((input) => {
+      if (input.checked) categories.push(input.value);
+    });
+    const patch = { name, tags, folderId };
+    if (categoryInputs.length) patch.categories = categories;
+    const result = await this.soundstage.importManager.updateAsset(assetId, patch);
+    if (!result?.success) {
+      this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+    } else {
+      this._notify('info', 'SOUNDSTAGE.AssetSaved');
+    }
+    if (this.rendered) this.render();
+    return result;
+  }
+
+  async _onFolderSelect(event, folderId) {
+    if (!this._canEdit()) return;
+    this._folderFilter = folderId || null;
+    if (this.rendered) this.render();
+  }
+
+  async _onFolderCreate() {
+    if (!this._canEdit() || !this.element) return { success: false, error: 'Permission denied' };
+    const name = this.element.querySelector('[data-ss-folder-new]')?.value ?? '';
+    const result = await this.soundstage.importManager.createFolder(name, this._folderFilter || null);
+    if (!result?.success) {
+      this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+    } else {
+      this._notify('info', 'SOUNDSTAGE.FolderCreated', result.folder?.name ?? name);
+      this._folderFilter = result.folderId ?? this._folderFilter;
+    }
+    if (this.rendered) this.render();
+    return result;
+  }
+
+  async _onFolderRename(event, folderId) {
+    if (!this._canEdit() || !folderId || !this.element) return { success: false, error: 'Permission denied' };
+    const input = this.element.querySelector(`[data-ss-folder-rename-input][data-folder-id="${folderId}"]`);
+    const result = await this.soundstage.importManager.renameFolder(folderId, input?.value ?? '');
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+    else this._notify('info', 'SOUNDSTAGE.FolderRenamed', result.folder?.name ?? '');
+    if (this.rendered) this.render();
+    return result;
+  }
+
+  async _onFolderParentChange(select) {
+    const folderId = select?.dataset?.folderId;
+    if (!this._canEdit() || !folderId) return { success: false, error: 'Permission denied' };
+    const result = await this.soundstage.importManager.moveFolder(folderId, select.value || null);
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+    else this._notify('info', 'SOUNDSTAGE.FolderMoved');
+    if (this.rendered) this.render();
+    return result;
   }
 
   async _onSfxAdd(event, assetId) {
@@ -1454,6 +1937,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       this._notify('warn', 'SOUNDSTAGE.DeleteFailed', details);
     } else {
       this._notify('info', 'SOUNDSTAGE.AssetRemoved');
+      if (this._selectedAssetId === assetId) this._selectedAssetId = null;
     }
     if (this.rendered) this.render();
   }
@@ -1979,6 +2463,11 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     const nativeId = this.element.querySelector('[data-ss-music-native]')?.value ?? '';
     if (!nativeId) return;
     const result = await this.soundstage.importManager.importNativePlaylist(nativeId);
+    this._recordImportResults([{
+      itemId: result?.itemId ?? nativeId,
+      status: result?.status ?? 'failed',
+      error: result?.error ?? ''
+    }]);
     if (result?.status !== 'registered') {
       this._notify('warn', 'SOUNDSTAGE.MusicImportFailed', result?.error ?? '');
     } else {
