@@ -512,10 +512,6 @@ export class SessionCoordinator {
         await this._syncAmbienceState(state);
         return { success: true };
       }
-      case "applySoundscape": {
-        const { soundscapeId } = command;
-        return director.applySoundscape(soundscapeId);
-      }
       case "setMixerState": {
         if (!isPlainObject(command.gmMixerState)) {
           return { success: false, error: "Invalid mixer state" };
@@ -595,11 +591,6 @@ export class SessionCoordinator {
         this._syncMusicTransport(state);
         return { success: true };
       }
-      case "releaseMusicOverride": {
-        await director.releaseMusicOverride();
-        this._syncMusicTransport(state);
-        return { success: true };
-      }
       case "enqueueMusicEntry": {
         const result = director.musicManager.enqueueEntry?.(command.entryId, command.playlistId ?? null);
         if (!result?.success) return result ?? { success: false, error: "Could not queue entry" };
@@ -634,11 +625,6 @@ export class SessionCoordinator {
         // clients to stop local collective playback when they receive the portrait.
         // Use this._sessionState (director.stopAll may have replaced it through updateSessionState).
         this._sessionState.stopEpoch = (Number(this._sessionState.stopEpoch) || 0) + 1;
-        return { success: true };
-      }
-      case "releaseSuspension": {
-        await director.releaseSuspension();
-        this._syncMusicTransport(state);
         return { success: true };
       }
       case "loadPlaylist": {

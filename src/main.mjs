@@ -16,12 +16,8 @@ import { SFXManager } from './audio/sfx.mjs';
 import { AmbienceManager } from './audio/ambience.mjs';
 import { MusicManager } from './audio/music.mjs';
 import { SoundscapeDirector } from './director/director.mjs';
-import { AutomationEngine } from './director/automation.mjs';
 import { NativeIntegration } from './foundry/native.mjs';
-import { EventObserver } from './foundry/events.mjs';
 import { ConsoleUI } from './ui/console.mjs';
-import { StudioUI } from './ui/studio.mjs';
-import { LiveUI } from './ui/live.mjs';
 import { MiniPlayerUI } from './ui/mini.mjs';
 import { PlayerMixerUI } from './ui/player.mjs';
 
@@ -39,12 +35,8 @@ export const Soundstage = {
   ambienceManager: null,
   musicManager: null,
   soundscapeDirector: null,
-  automationEngine: null,
   nativeIntegration: null,
-  eventObserver: null,
   consoleUI: null,
-  studioUI: null,
-  liveUI: null,
   miniPlayerUI: null,
   playerMixerUI: null,
   _initialized: false,
@@ -85,19 +77,10 @@ export const Soundstage = {
     );
     // Set the sessionCoordinator reference in SoundscapeDirector
     this.soundscapeDirector.coordinator = this.sessionCoordinator;
-    this.automationEngine = new AutomationEngine(
-      this.soundscapeDirector,
-      this.permissionManager,
-      this.sessionCoordinator
-    );
 
     this.nativeIntegration = new NativeIntegration(this.sessionCoordinator, this.audioEngine);
-    this.nativeIntegration.director = this.soundscapeDirector;
-    this.eventObserver = new EventObserver(this.automationEngine, this.sessionCoordinator);
 
     this.consoleUI = new ConsoleUI(this);
-    this.studioUI = new StudioUI(this);
-    this.liveUI = new LiveUI(this);
     this.miniPlayerUI = new MiniPlayerUI(this);
     this.playerMixerUI = new PlayerMixerUI(this);
 
@@ -138,7 +121,6 @@ export const Soundstage = {
     this.sessionTransport.registerListeners();
     await this.sessionCoordinator.initialize();
 
-    this.eventObserver.connect();
     this.consoleUI.initialize();
 
     // Keep the local mixer informed of the collective (GM) mixer state and play remote SFX impulses.
@@ -271,7 +253,6 @@ export const Soundstage = {
   },
 
   shutdown() {
-    this.eventObserver?.disconnect();
     this.sessionCoordinator?.dispose?.();
     this.sessionTransport?.unregisterListeners();
     this.audioEngine?.shutdown();

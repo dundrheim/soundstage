@@ -95,10 +95,6 @@ export class NativeIntegration {
     sessionState.suspended = false;
     this.coordinator.updateSessionState(sessionState);
 
-    // Re-evaluate context
-    if (sessionState.activeSceneId) {
-      await this.director?.handleSceneChange(sessionState.activeSceneId);
-    }
   }
 
   /**
