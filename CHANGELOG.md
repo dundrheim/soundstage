@@ -181,3 +181,14 @@ Sem release.
 - Testes unitários preservados; D-SFX-01 a D-SFX-04 confirmadas e preservadas.
 
 Sem release.
+
+## 15/12/2026 · RF07 — Music Complete (branch: soundstage-premium)
+
+- **Catálogo/edição lógica:** CRUD de playlists e faixas, reordenação exata, mover antes/depois e importação nativa exposta na interface; arquivos e assets preservados.
+- **Motor/coordenação:** fila temporária prioritária, `playEntry`, shuffle preservando a faixa atual, repeat `none/one/all`, seek, checkpoint, snapshot de transporte, reconciliação idempotente por sessão, override manual apenas musical, propagação de avanços naturais e descarte no Stop All. Paradas explícitas desanexam a ocorrência antes de parar a voz.
+- **UI:** aba Music completa (playlists, transporte, seek, busca, faixas, fila, Drag & Drop/teclado no Edit Mode), botão `+ Music` na biblioteca, importação nativa e monitor compacto de música nas outras abas; i18n `en`/`pt-BR` e CSS isolado.
+- **Semântica de fila proposta (Q-05 aberta):** fila temporária antes da sequência e consumida uma vez; shuffle afeta somente a playlist; repeat `one` repete a ocorrência; repeat `all` reinicia a playlist após a fila.
+- **Testes:** `node --test tests/*.test.mjs` → **110/110** com casos direcionados de fila, repeat/shuffle, transporte, regressão de `end` em parada explícita, CRUD de playlists, Console e template.
+- **Verificação mínima real:** Foundry 14.371, GM, playlist de duas faixas; play, pausa/retomada, próxima, shuffle/repeat, fila, seek e exclusão com parada confirmados; catálogo restaurado. Sem regressão E2E completa, sem matriz de screenshots e sem audibilidade física; ACs e Q-05/Q-11 seguem pendentes de QA/decisão.
+
+Sem release.

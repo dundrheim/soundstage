@@ -211,3 +211,97 @@ test("console.hbs renders empty hints without assets or buttons", { skip: !hasHa
   assert.equal(html.includes("data-ss-import"), false);
   assert.equal((html.match(/class="ss-tab-btn/g) || []).length, 3);
 });
+
+test("console.hbs renders music controls, tracks, queue and protects structural editing by Edit Mode", { skip: !hasHandlebars }, () => {
+  const context = {
+    ...baseContext(),
+    activeTab: "music",
+    activeSfx: false,
+    activeMusic: true,
+    showGridEdit: true,
+    musicPlaylistId: "p1",
+    musicPlaylists: [
+      { id: "p1", name: "Main", entryCount: 2, selected: true },
+      { id: "p2", name: "Battle", entryCount: 0, selected: false }
+    ],
+    selectedMusicPlaylist: { id: "p1", name: "Main" },
+    musicNativePlaylists: [{ id: "native-1", name: "Native Themes" }],
+    musicEntries: [{
+      id: "e1", playlistId: "p1", label: "Intro", assetName: "Intro Audio",
+      durationText: "2:05", current: true, canMoveUp: false, canMoveDown: true
+    }, {
+      id: "e2", playlistId: "p1", label: "Chase", assetName: "Chase Audio",
+      durationText: "1:30", current: false, canMoveUp: true, canMoveDown: false
+    }],
+    musicQueue: [{ occurrenceId: "q1", entryId: "e2", label: "Chase", assetName: "Chase Audio" }],
+    musicSearch: "",
+    musicState: "playing",
+    musicPlaying: true,
+    musicPaused: false,
+    musicStopped: false,
+    musicShuffle: true,
+    musicRepeat: "all",
+    musicRepeatLabel: "Repeat all",
+    musicPosition: 15,
+    musicDuration: 125,
+    musicProgress: 12,
+    musicTimeText: "0:15",
+    musicDurationText: "2:05",
+    musicCurrentLabel: "Intro"
+  };
+  const html = renderConsole(context);
+  assert.ok(html.includes('data-action="musicPlaylistChange"'));
+  assert.ok(html.includes('data-action="pause"'));
+  const pausedHtml = renderConsole({ ...context, musicPlaying: false, musicPaused: true, musicState: "paused" });
+  assert.ok(pausedHtml.includes('data-action="play"'));
+  assert.ok(html.includes('data-action="stop"'));
+  assert.ok(html.includes('data-action="next"'));
+  assert.ok(html.includes('data-action="previous"'));
+  assert.ok(html.includes('data-action="shuffle"'));
+  assert.ok(html.includes('data-action="repeat"'));
+  assert.ok(html.includes('data-action="seek"'));
+  assert.ok(html.includes('data-action="musicPlayEntry"'));
+  assert.ok(html.includes('data-action="musicEntryQueue"'));
+  assert.ok(html.includes('data-action="musicEntryMove"'));
+  assert.ok(html.includes('data-action="musicEntryRemove"'));
+  assert.ok(html.includes('data-action="musicQueueRemove"'));
+  assert.ok(html.includes('data-action="musicQueueClear"'));
+  assert.ok(html.includes('data-action="musicPlaylistCreate"'));
+  assert.ok(html.includes('data-action="musicPlaylistRename"'));
+  assert.ok(html.includes('data-action="musicPlaylistDelete"'));
+  assert.ok(html.includes('data-action="musicImportNative"'));
+  assert.ok(html.includes("data-ss-music-search"));
+  assert.ok(html.includes("data-ss-music-new"));
+  assert.ok(html.includes("data-ss-music-name"));
+  assert.ok(html.includes("data-ss-music-native"));
+  assert.ok(html.includes('draggable="true"'));
+  assert.ok(html.includes("Repeat all"));
+  assert.ok(html.includes("Intro"));
+  assert.ok(html.includes("Chase"));
+
+  const locked = renderConsole({ ...context, showGridEdit: false, showMusicAdd: false });
+  assert.ok(locked.includes('data-action="musicPlayEntry"'));
+  assert.ok(locked.includes('data-action="musicEntryQueue"'));
+  assert.equal(locked.includes('data-action="musicPlaylistCreate"'), false);
+  assert.equal(locked.includes('data-action="musicPlaylistRename"'), false);
+  assert.equal(locked.includes('data-action="musicPlaylistDelete"'), false);
+  assert.equal(locked.includes('data-action="musicImportNative"'), false);
+  assert.equal(locked.includes('data-action="musicEntryRemove"'), false);
+  assert.equal(locked.includes('data-action="musicEntryMove"'), false);
+  assert.equal(locked.includes('draggable="true"'), false);
+
+  const monitorHtml = renderConsole({
+    ...baseContext(),
+    monitors: [{
+      id: "music", label: "Music", isMusic: true, musicTrackLabel: "Intro",
+      musicPlaylistName: "Main", musicPlaying: true, musicTimeText: "0:15 / 2:05", items: []
+    }]
+  });
+  assert.ok(monitorHtml.includes("ss-monitor-transport"));
+  assert.ok(monitorHtml.includes("Intro"));
+  assert.ok(monitorHtml.includes("Main"));
+  assert.ok(monitorHtml.includes('data-action="previous"'));
+  assert.ok(monitorHtml.includes('data-action="pause"'));
+  assert.ok(monitorHtml.includes('data-action="next"'));
+  assert.ok(monitorHtml.includes('data-action="stop"'));
+});

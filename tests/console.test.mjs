@@ -600,3 +600,150 @@ test("_prepareContext exposes library assets and soundboard buttons with playing
   assert.equal(idle.playing, false);
   assert.equal(idle.instances, 0);
 });
+
+test("Music context projects playlists/tracks/queue and music actions submit session commands", async () => {
+  globalThis.game.user = { id: "gm1", isGM: true };
+  const submitted = [];
+  const calls = {
+    addPlaylistEntry: [], removePlaylistEntry: [], movePlaylistEntry: [],
+    createPlaylist: [], updatePlaylist: [], deletePlaylist: [], importNativePlaylist: []
+  };
+  const assets = {
+    a1: { id: "a1", name: "Intro", duration: 125, categories: ["music"], tags: [] },
+    a2: { id: "a2", name: "Chase", duration: 90, categories: ["music"], tags: [] },
+    a3: { id: "a3", name: "Boss", duration: 60, categories: ["music"], tags: [] }
+  };
+  const catalog = {
+    soundscapes: {},
+    assets,
+    playlists: {
+      p1: { id: "p1", name: "Main", entryOrder: ["e1", "e2"], nativeSourceId: null },
+      p2: { id: "p2", name: "Battle", entryOrder: [], nativeSourceId: null }
+    },
+    playlistEntries: {
+      e1: { id: "e1", assetId: "a1", label: "Intro" },
+      e2: { id: "e2", assetId: "a2", label: "Chase" }
+    }
+  };
+  const sessionState = {
+    mode: "soundstage",
+    suspended: false,
+    gmMixerState: { master: 1, sfx: 1, ambience: 1, music: 1, mute: false },
+    boardState: { activeBoardId: "default" },
+    transportState: {
+      playlistId: "p1",
+      entryId: "e1",
+      assetId: "a1",
+      occurrenceId: "occ-1",
+      state: "playing",
+      position: 15,
+      duration: 125,
+      shuffle: false,
+      repeat: "all",
+      override: false,
+      explicitQueue: [{ entryId: "e2", assetId: "a2", occurrenceId: "q1" }]
+    }
+  };
+  const app = new ConsoleUI({
+    sessionCoordinator: {
+      getSessionState: () => sessionState,
+      subscribeToPortraits: () => () => {},
+      submitCommand: async (command) => { submitted.push(command); return { success: true }; }
+    },
+    worldStore: { getCatalog: () => catalog },
+    library: {
+      getAssets: () => [],
+      getPlaylistEntries: (id) => (catalog.playlists[id]?.entryOrder ?? [])
+        .map((entryId) => catalog.playlistEntries[entryId]).filter(Boolean),
+      getAsset: (id) => assets[id] ?? null,
+      getSoundboard: () => null,
+      getButtonsForBoard: () => [],
+      getGroupsForBoard: () => [],
+      getButton: () => null
+    },
+    sfxManager: { getActiveVoices: () => [] },
+    musicManager: { getState: () => ({}) },
+    importManager: {
+      addPlaylistEntry: async (...args) => { calls.addPlaylistEntry.push(args); return { success: true }; },
+      removePlaylistEntry: async (...args) => { calls.removePlaylistEntry.push(args); return { success: true }; },
+      movePlaylistEntry: async (...args) => { calls.movePlaylistEntry.push(args); return { success: true }; },
+      createPlaylist: async (...args) => {
+        calls.createPlaylist.push(args);
+        return { success: true, playlistId: "p3", playlist: { id: "p3", name: args[0] } };
+      },
+      updatePlaylist: async (...args) => { calls.updatePlaylist.push(args); return { success: true, playlist: { ...catalog.playlists.p1, name: args[1].name } }; },
+      deletePlaylist: async (...args) => { calls.deletePlaylist.push(args); return { success: true }; },
+      importNativePlaylist: async (...args) => {
+        calls.importNativePlaylist.push(args);
+        return { status: "registered", assetId: "p3" };
+      }
+    }
+  });
+  await app.initialize();
+  app._activeTab = "music";
+
+  let context = await app._prepareContext({});
+  assert.deepEqual(context.musicPlaylists.map((p) => p.id), ["p2", "p1"]);
+  assert.equal(context.selectedMusicPlaylist.id, "p1");
+  assert.deepEqual(context.musicEntries.map((entry) => entry.id), ["e1", "e2"]);
+  assert.equal(context.musicEntries[0].current, true);
+  assert.equal(context.musicQueue.length, 1);
+  assert.equal(context.musicQueue[0].label, "Chase");
+  assert.equal(context.musicTimeText, "0:15");
+  assert.equal(context.musicDurationText, "2:05");
+  assert.equal(context.musicProgress, 12);
+  assert.equal(context.musicPlaying, true);
+  assert.equal(context.musicRepeat, "all");
+  assert.equal(context.musicRepeatLabel, "SOUNDSTAGE.RepeatAll");
+  assert.equal(context.showMusicAdd, false, "library add button requires Edit Mode");
+
+  app._musicSearch = "chase";
+  context = await app._prepareContext({});
+  assert.deepEqual(context.musicEntries.map((entry) => entry.id), ["e2"]);
+  app._musicSearch = "";
+
+  await app._onPlayMusic();
+  await app._onShuffleMusic();
+  await app._onRepeatMusic();
+  await app._onMusicPlayEntry({}, "e2", "p1");
+  await app._onMusicEntryQueue({}, "e2");
+  await app._onMusicQueueRemove({}, "q1");
+  await app._onMusicPlaylistChange("p2");
+  assert.deepEqual(submitted.map((c) => c.type), [
+    "playMusic", "setMusicShuffle", "setMusicRepeat", "playMusicEntry",
+    "enqueueMusicEntry", "removeQueuedMusic", "loadPlaylist"
+  ]);
+  assert.equal(submitted[1].enabled, true);
+  assert.equal(submitted[2].mode, "none", "repeat cycles all -> none");
+  assert.equal(submitted[3].playlistId, "p1");
+  assert.equal(submitted[3].entryId, "e2");
+  assert.equal(submitted[6].playlistId, "p2");
+
+  assert.equal((await app._onMusicEntryAdd({}, "a1")).error, "Permission denied");
+  assert.equal(calls.addPlaylistEntry.length, 0);
+
+  app._editUnlocked = true;
+  app.element = {
+    querySelector: (selector) => {
+      if (selector === "[data-ss-music-new]") return { value: "New List" };
+      if (selector === "[data-ss-music-name]") return { value: "Renamed" };
+      if (selector === "[data-ss-music-native]") return { value: "native-1" };
+      return null;
+    }
+  };
+  app._musicSearch = "";
+  await app._onMusicEntryAdd({}, "a1");
+  await app._onMusicEntryRemove({}, "e2");
+  await app._onMusicEntryMove({}, "e1", "down");
+  await app._onMusicPlaylistCreate();
+  await app._onMusicPlaylistRename();
+  await app._onMusicPlaylistDelete();
+  await app._onMusicImportNative();
+  assert.deepEqual(calls.addPlaylistEntry, [["p1", "a1"]]);
+  assert.deepEqual(calls.removePlaylistEntry, [["p1", "e2"]]);
+  assert.deepEqual(calls.movePlaylistEntry, [["p1", "e1", "down"]]);
+  assert.deepEqual(calls.createPlaylist, [["New List"]]);
+  assert.deepEqual(calls.updatePlaylist, [["p1", { name: "Renamed" }]]);
+  assert.deepEqual(calls.deletePlaylist, [["p1"]]);
+  assert.deepEqual(calls.importNativePlaylist, [["native-1"]]);
+});

@@ -392,3 +392,52 @@ test("mandate change increments revision and broadcasts; losing mandate requests
   assert.equal(coordinator.getSessionState().mandateRevision, initialRevision + 1);
   assert.equal(transport.broadcasts.length, broadcastsBefore + 1);
 });
+
+test("music transport commands update session snapshot, override and queue", async () => {
+  const { coordinator } = setup();
+  const calls = [];
+  const musicManager = {
+    enableOverride: () => { calls.push("enableOverride"); },
+    play: async () => { calls.push("play"); return { success: true }; },
+    setShuffle: (enabled) => { calls.push(["shuffle", enabled]); },
+    setRepeat: (mode) => { calls.push(["repeat", mode]); },
+    enqueueEntry: (entryId, playlistId) => {
+      calls.push(["enqueue", entryId, playlistId]);
+      return { success: true, occurrenceId: "q1" };
+    },
+    removeQueued: (occurrenceId) => { calls.push(["remove", occurrenceId]); return { success: true }; },
+    clearQueue: () => { calls.push("clear"); },
+    unload: () => { calls.push("unload"); },
+    getTransportSnapshot: () => ({
+      playlistId: "p1", entryIndex: 0, entryId: "e1", assetId: "a1", occurrenceId: "occ-1",
+      state: "playing", position: 0, duration: 10, shuffle: false, repeat: "none",
+      override: true, explicitQueue: []
+    })
+  };
+  coordinator.soundscapeDirector.musicManager = musicManager;
+  await coordinator.initialize();
+
+  assert.equal((await coordinator.submitCommand({ type: "playMusic" })).success, true);
+  let state = coordinator.getSessionState();
+  assert.equal(state.musicOverride, true);
+  assert.equal(state.transportState.entryId, "e1");
+  assert.equal(state.transportState.occurrenceId, "occ-1");
+
+  assert.equal((await coordinator.submitCommand({ type: "setMusicShuffle", enabled: true })).success, true);
+  assert.equal((await coordinator.submitCommand({ type: "setMusicRepeat", mode: "all" })).success, true);
+  assert.equal((await coordinator.submitCommand({ type: "setMusicRepeat", mode: "invalid" })).success, false);
+  assert.equal((await coordinator.submitCommand({ type: "enqueueMusicEntry", entryId: "e2", playlistId: "p1" })).occurrenceId, "q1");
+  assert.equal((await coordinator.submitCommand({ type: "removeQueuedMusic", occurrenceId: "q1" })).success, true);
+  assert.equal((await coordinator.submitCommand({ type: "clearMusicQueue" })).success, true);
+  assert.equal((await coordinator.submitCommand({ type: "unloadMusic" })).success, true);
+  state = coordinator.getSessionState();
+  assert.equal(state.transportState.state, "stopped");
+  assert.equal(state.transportState.playlistId, null);
+  assert.ok(calls.includes("enableOverride"));
+  assert.ok(calls.some((call) => Array.isArray(call) && call[0] === "shuffle" && call[1] === true));
+  assert.ok(calls.some((call) => Array.isArray(call) && call[0] === "repeat" && call[1] === "all"));
+  assert.ok(calls.some((call) => Array.isArray(call) && call[0] === "enqueue" && call[1] === "e2"));
+  assert.ok(calls.some((call) => Array.isArray(call) && call[0] === "remove" && call[1] === "q1"));
+  assert.ok(calls.includes("clear"));
+  assert.ok(calls.includes("unload"));
+});

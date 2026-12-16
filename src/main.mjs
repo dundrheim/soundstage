@@ -145,8 +145,9 @@ export const Soundstage = {
     const initialState = this.sessionCoordinator.getSessionState();
     this.playerMixer.syncCollectiveMix(initialState?.gmMixerState);
     this._lastStopEpoch = Number(initialState?.stopEpoch) || 0;
-    // Late joiners and reconnecting clients converge to ambient layers that are already active.
+    // Late joiners and reconnecting clients converge to ambient layers and music transport.
     this._applyAmbienceState(initialState);
+    this._applyMusicState(initialState);
     this.sessionCoordinator.subscribeToPortraits((state) => {
       if (state?.type === "impulse") {
         this.sfxManager.handleImpulse(state.payload, state.senderId ?? null);
@@ -167,15 +168,23 @@ export const Soundstage = {
         this.ambienceManager.stopAll().catch((error) => {
           console.warn("Soundstage | Could not stop Ambience after Stop All:", error);
         });
+        this.musicManager.stopAll().catch((error) => {
+          console.warn("Soundstage | Could not stop Music after Stop All:", error);
+        });
       }
       this._applyAmbienceState(state);
+      this._applyMusicState(state);
     });
 
-    // Refresh the console when the local SFX/Ambience state changes (start/end/stop/error).
+    // Refresh the console when the local SFX/Ambience/Music state changes.
     this.sfxManager.onChange = () => {
       if (this.consoleUI?.rendered) this.consoleUI.render();
     };
     this.ambienceManager.onChange = () => {
+      if (this.consoleUI?.rendered) this.consoleUI.render();
+    };
+    this.musicManager.onChange = () => {
+      this.sessionCoordinator?.syncMusicTransport?.();
       if (this.consoleUI?.rendered) this.consoleUI.render();
     };
 
@@ -189,6 +198,18 @@ export const Soundstage = {
     const transitionMs = Number(layerState.transitionMs) || 0;
     this.ambienceManager.applyDesiredState(layerState, { transitionMs }).catch((error) => {
       console.warn("Soundstage | Could not apply ambience state:", error);
+    });
+  },
+
+  /** Reconcile local music playback with the session transport snapshot. */
+  _applyMusicState(state) {
+    if (!this.musicManager || !state) return;
+    const suspended = Boolean(state.suspended) || state.mode === "native";
+    const transportState = state.transportState && typeof state.transportState === "object"
+      ? state.transportState
+      : {};
+    this.musicManager.applySessionTransport(transportState, { suspended }).catch((error) => {
+      console.warn("Soundstage | Could not apply music state:", error);
     });
   },
 
@@ -242,6 +263,7 @@ export const Soundstage = {
       }
       if (candidate && this.worldStore?.applyStoredCatalog?.(candidate)) {
         this.library?.rebuildIndexes?.();
+        this.musicManager?.refreshCurrentPlaylist?.();
         if (this.consoleUI?.rendered) this.consoleUI.render();
       }
     }

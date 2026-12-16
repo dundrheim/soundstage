@@ -358,6 +358,43 @@ export class SessionCoordinator {
   }
 
   /**
+   * Manual music choices block music automations only until explicit release (R-18).
+   * @param {Object} state
+   * @param {Object} director
+   * @private
+   */
+  _markManualMusicOverride(state, director) {
+    state.musicOverride = true;
+    director?.musicManager?.enableOverride?.();
+  }
+
+  /**
+   * Copy the serializable music transport snapshot into the session state.
+   * @param {Object} state
+   * @private
+   */
+  _syncMusicTransport(state = this._sessionState) {
+    const manager = this.soundscapeDirector?.musicManager;
+    if (!state || typeof manager?.getTransportSnapshot !== "function") return;
+    const snapshot = manager.getTransportSnapshot();
+    state.transportState = {
+      ...(isPlainObject(state.transportState) ? state.transportState : {}),
+      ...snapshot
+    };
+    if (snapshot.override !== undefined) state.musicOverride = Boolean(snapshot.override);
+  }
+
+  /**
+   * Publish music transport changes (including natural end advances) from the coordinator.
+   * Nested calls during a command are suppressed and broadcast once by _processCommand.
+   */
+  syncMusicTransport() {
+    if (!this._isCoordinator || !this._sessionState) return;
+    this._syncMusicTransport(this._sessionState);
+    if (this._suppressBroadcast === 0) this._broadcastPortrait();
+  }
+
+  /**
    * Apply command to session state
    * @param {Object} command
    * @private
@@ -509,35 +546,86 @@ export class SessionCoordinator {
         return { success: true };
       }
       case "playMusic": {
-        await director.musicManager.play();
-        return { success: true };
+        const result = await director.musicManager.play();
+        this._markManualMusicOverride(state, director);
+        this._syncMusicTransport(state);
+        return result?.success === false ? result : { success: true };
       }
       case "pauseMusic": {
         await director.musicManager.pause();
+        this._markManualMusicOverride(state, director);
+        this._syncMusicTransport(state);
         return { success: true };
       }
       case "stopMusic": {
         await director.musicManager.stop();
+        this._markManualMusicOverride(state, director);
+        this._syncMusicTransport(state);
         return { success: true };
       }
       case "nextMusic": {
+        this._markManualMusicOverride(state, director);
         await director.musicManager.next();
+        this._syncMusicTransport(state);
         return { success: true };
       }
       case "previousMusic": {
+        this._markManualMusicOverride(state, director);
         await director.musicManager.previous();
+        this._syncMusicTransport(state);
         return { success: true };
       }
       case "seekMusic": {
-        await director.musicManager.seek(command.position);
+        const result = await director.musicManager.seek(command.position);
+        this._markManualMusicOverride(state, director);
+        this._syncMusicTransport(state);
+        return result?.success === false ? result : { success: true };
+      }
+      case "playMusicEntry": {
+        const { playlistId, entryId } = command;
+        if (!playlistId || !entryId) return { success: false, error: "Invalid entry" };
+        const result = await director.setManualMusic(playlistId, entryId);
+        if (result?.success === false) return result;
+        this._syncMusicTransport(state);
         return { success: true };
       }
       case "setMusicOverride": {
-        await director.setManualMusic(command.playlistId, command.entryId);
+        const result = await director.setManualMusic(command.playlistId, command.entryId);
+        if (result?.success === false) return result;
+        this._syncMusicTransport(state);
         return { success: true };
       }
       case "releaseMusicOverride": {
         await director.releaseMusicOverride();
+        this._syncMusicTransport(state);
+        return { success: true };
+      }
+      case "enqueueMusicEntry": {
+        const result = director.musicManager.enqueueEntry?.(command.entryId, command.playlistId ?? null);
+        if (!result?.success) return result ?? { success: false, error: "Could not queue entry" };
+        this._syncMusicTransport(state);
+        return { success: true, occurrenceId: result.occurrenceId };
+      }
+      case "removeQueuedMusic": {
+        const result = director.musicManager.removeQueued?.(command.occurrenceId);
+        if (!result?.success) return result ?? { success: false, error: "Queue item not found" };
+        this._syncMusicTransport(state);
+        return { success: true };
+      }
+      case "clearMusicQueue": {
+        director.musicManager.clearQueue?.();
+        this._syncMusicTransport(state);
+        return { success: true };
+      }
+      case "setMusicShuffle": {
+        director.musicManager.setShuffle?.(command.enabled === true);
+        this._syncMusicTransport(state);
+        return { success: true };
+      }
+      case "setMusicRepeat": {
+        if (!["none", "one", "all"].includes(command.mode)) return { success: false, error: "Invalid repeat mode" };
+        director.musicManager.setRepeat?.(command.mode);
+        this._syncMusicTransport(state);
         return { success: true };
       }
       case "stopAll": {
@@ -550,13 +638,37 @@ export class SessionCoordinator {
       }
       case "releaseSuspension": {
         await director.releaseSuspension();
+        this._syncMusicTransport(state);
         return { success: true };
       }
       case "loadPlaylist": {
         const { playlistId } = command;
+        if (!playlistId || typeof playlistId !== "string") return { success: false, error: "Invalid playlist" };
         state.transportState ??= {};
         state.transportState.playlistId = playlistId;
-        await director.musicManager.loadPlaylist(playlistId);
+        const loaded = await director.musicManager.loadPlaylist(playlistId);
+        if (loaded === false) return { success: false, error: "Playlist not found" };
+        this._markManualMusicOverride(state, director);
+        this._syncMusicTransport(state);
+        return { success: true };
+      }
+      case "unloadMusic": {
+        if (typeof director.musicManager.unload === "function") director.musicManager.unload();
+        else await director.musicManager.stop?.();
+        state.transportState = {
+          playlistId: null,
+          entryId: null,
+          assetId: null,
+          occurrenceId: null,
+          entryIndex: -1,
+          state: "stopped",
+          position: 0,
+          duration: 0,
+          shuffle: false,
+          repeat: "none",
+          override: Boolean(state.musicOverride),
+          explicitQueue: []
+        };
         return { success: true };
       }
       default:

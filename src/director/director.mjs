@@ -290,23 +290,38 @@ export class SoundscapeDirector {
    * Set manual music (activates override)
    * @param {string} playlistId
    * @param {string} [entryId]
-   * @returns {Promise<void>}
+   * @returns {Promise<{success: boolean, error?: string}>}
    */
-  async setManualMusic(playlistId, entryId) {
+  async setManualMusic(playlistId, entryId = null) {
     const sessionState = this.coordinator.getSessionState();
-    if (!sessionState) return;
+    if (!sessionState) return { success: false, error: "No session state" };
+    if (!this.library?.getPlaylist?.(playlistId)) {
+      return { success: false, error: "Playlist not found" };
+    }
 
     sessionState.musicOverride = true;
     this.musicManager.enableOverride();
 
-    await this.musicManager.loadPlaylist(playlistId);
+    let result;
     if (entryId) {
-      // TODO: Jump to specific entry
+      result = await this.musicManager.playEntry(playlistId, entryId);
+    } else {
+      const loaded = await this.musicManager.loadPlaylist(playlistId);
+      if (loaded === false) return { success: false, error: "Playlist not found" };
+      result = await this.musicManager.play();
     }
-    await this.musicManager.play();
+    if (result?.success === false) return result;
 
+    sessionState.transportState ??= {};
     sessionState.transportState.playlistId = playlistId;
+    if (typeof this.musicManager.getTransportSnapshot === "function") {
+      sessionState.transportState = {
+        ...sessionState.transportState,
+        ...this.musicManager.getTransportSnapshot()
+      };
+    }
     this.coordinator.updateSessionState(sessionState);
+    return result ?? { success: true };
   }
 }
 

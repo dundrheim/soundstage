@@ -832,6 +832,183 @@ export class ImportManager {
     return { success: true, mix: next };
   }
 
+  /**
+   * Create a Music playlist in the catalog (GM structural edit).
+   * @param {string} name
+   */
+  async createPlaylist(name) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const label = String(name ?? "").trim();
+    if (!label || label.length > 80) return { success: false, error: "Invalid name" };
+    const duplicate = Object.values(catalog.playlists ?? {})
+      .some((playlist) => String(playlist?.name ?? "").toLowerCase() === label.toLowerCase());
+    if (duplicate) return { success: false, error: "Playlist already exists" };
+    const playlistId = this.worldStore.generateId("playlist");
+    const playlist = { id: playlistId, name: label, entryOrder: [], nativeSourceId: null };
+    catalog.playlists[playlistId] = playlist;
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, playlistId, playlist };
+  }
+
+  /**
+   * Rename a Music playlist (logical only; entries and files remain intact).
+   * @param {string} playlistId
+   * @param {{name?: string}} patch
+   */
+  async updatePlaylist(playlistId, patch = {}) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const playlist = catalog.playlists?.[playlistId];
+    if (!playlist) return { success: false, error: "Playlist not found" };
+    const next = { ...playlist, entryOrder: [...(playlist.entryOrder ?? [])] };
+    if (patch.name !== undefined) {
+      const label = String(patch.name ?? "").trim();
+      if (!label || label.length > 80) return { success: false, error: "Invalid name" };
+      const duplicate = Object.values(catalog.playlists ?? {})
+        .some((other) => other.id !== playlistId && String(other.name ?? "").toLowerCase() === label.toLowerCase());
+      if (duplicate) return { success: false, error: "Playlist already exists" };
+      next.name = label;
+    }
+    catalog.playlists[playlistId] = next;
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, playlistId, playlist: next };
+  }
+
+  /**
+   * Delete a Music playlist and its logical entries. Assets and files are never deleted (R-08).
+   * @param {string} playlistId
+   */
+  async deletePlaylist(playlistId) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const playlist = catalog.playlists?.[playlistId];
+    if (!playlist) return { success: false, error: "Playlist not found" };
+    for (const entryId of playlist.entryOrder ?? []) {
+      delete catalog.playlistEntries?.[entryId];
+    }
+    delete catalog.playlists[playlistId];
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, playlistId, fileDeleted: false };
+  }
+
+  /**
+   * Add an existing library asset as a playlist entry (two entries may point to the same asset).
+   * @param {string} playlistId
+   * @param {string} assetId
+   * @param {{label?: string}} [options]
+   */
+  async addPlaylistEntry(playlistId, assetId, options = {}) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const playlist = catalog.playlists?.[playlistId];
+    if (!playlist) return { success: false, error: "Playlist not found" };
+    const asset = catalog.assets?.[assetId];
+    if (!asset) return { success: false, error: "Asset not found" };
+    const entryId = this.worldStore.generateId("entry");
+    const label = String(options.label ?? asset.name ?? "").trim().slice(0, 120) || asset.name;
+    const entry = { id: entryId, assetId, label };
+    catalog.playlistEntries[entryId] = entry;
+    playlist.entryOrder = [...(playlist.entryOrder ?? []), entryId];
+    catalog.playlists[playlistId] = playlist;
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, playlistId, entryId, entry };
+  }
+
+  /**
+   * Rename a playlist entry label (logical only).
+   * @param {string} playlistId
+   * @param {string} entryId
+   * @param {{label?: string}} patch
+   */
+  async updatePlaylistEntry(playlistId, entryId, patch = {}) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const playlist = catalog.playlists?.[playlistId];
+    if (!playlist) return { success: false, error: "Playlist not found" };
+    if (!(playlist.entryOrder ?? []).includes(entryId)) return { success: false, error: "Entry not found" };
+    const entry = catalog.playlistEntries?.[entryId];
+    if (!entry) return { success: false, error: "Entry not found" };
+    const next = { ...entry };
+    if (patch.label !== undefined) {
+      const label = String(patch.label ?? "").trim();
+      if (!label || label.length > 120) return { success: false, error: "Invalid label" };
+      next.label = label;
+    }
+    catalog.playlistEntries[entryId] = next;
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, playlistId, entryId, entry: next };
+  }
+
+  /**
+   * Remove a playlist entry (logical only; asset and file remain).
+   * @param {string} playlistId
+   * @param {string} entryId
+   */
+  async removePlaylistEntry(playlistId, entryId) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const playlist = catalog.playlists?.[playlistId];
+    if (!playlist) return { success: false, error: "Playlist not found" };
+    if (!(playlist.entryOrder ?? []).includes(entryId)) return { success: false, error: "Entry not found" };
+    playlist.entryOrder = playlist.entryOrder.filter((id) => id !== entryId);
+    catalog.playlists[playlistId] = playlist;
+    delete catalog.playlistEntries?.[entryId];
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, playlistId, entryId, fileDeleted: false };
+  }
+
+  /**
+   * Persist the exact saved order of playlist entries (drag & drop reorder).
+   * @param {string} playlistId
+   * @param {string[]} entryIds
+   */
+  async reorderPlaylistEntries(playlistId, entryIds) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const playlist = catalog.playlists?.[playlistId];
+    if (!playlist) return { success: false, error: "Playlist not found" };
+    const current = [...(playlist.entryOrder ?? [])];
+    if (!Array.isArray(entryIds) || entryIds.length !== current.length) {
+      return { success: false, error: "Invalid order" };
+    }
+    const unique = new Set(entryIds);
+    if (unique.size !== entryIds.length || entryIds.some((id) => !current.includes(id))) {
+      return { success: false, error: "Invalid order" };
+    }
+    playlist.entryOrder = [...entryIds];
+    catalog.playlists[playlistId] = playlist;
+    await this._saveCatalog();
+    this.library.rebuildIndexes();
+    return { success: true, playlistId, entryOrder: [...entryIds] };
+  }
+
+  /**
+   * Move a playlist entry one position earlier/later (keyboard alternative to drag & drop).
+   * @param {string} playlistId
+   * @param {string} entryId
+   * @param {"up"|"down"} direction
+   */
+  async movePlaylistEntry(playlistId, entryId, direction) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    const catalog = this.worldStore.getCatalog();
+    const playlist = catalog.playlists?.[playlistId];
+    if (!playlist) return { success: false, error: "Playlist not found" };
+    const order = [...(playlist.entryOrder ?? [])];
+    const index = order.indexOf(entryId);
+    if (index < 0) return { success: false, error: "Entry not found" };
+    const target = direction === "up" ? index - 1 : direction === "down" ? index + 1 : -1;
+    if (target < 0 || target >= order.length) return { success: false, error: "Invalid move" };
+    [order[index], order[target]] = [order[target], order[index]];
+    return this.reorderPlaylistEntries(playlistId, order);
+  }
+
   async _ensureDirectory(picker, path) {
     this._ensuredDirs ??= new Set();
     if (this._ensuredDirs.has(path)) return;

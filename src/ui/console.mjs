@@ -33,6 +33,11 @@ const clampMixerValue = (value) => {
   return Math.max(0, Math.min(1, number));
 };
 
+const formatTime = (seconds) => {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+};
+
 const GRID_COLUMNS = [2, 3, 4, 5];
 const TILE_SIZES = ['sm', 'md', 'lg'];
 const SFX_GLYPHS = [
@@ -107,6 +112,17 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       ambienceLinkAdd: function (event, target) { return this._onAmbienceLinkToggle(event, target.dataset.layerId, true); },
       ambienceLinkRemove: function (event, target) { return this._onAmbienceLinkToggle(event, target.dataset.layerId, false); },
       ambienceLibraryOpen: function (event) { return this._onAmbienceLibraryOpen(event); },
+      musicPlayEntry: function (event, target) { return this._onMusicPlayEntry(event, target.dataset.entryId, target.dataset.playlistId); },
+      musicEntryAdd: function (event, target) { return this._onMusicEntryAdd(event, target.dataset.assetId); },
+      musicEntryRemove: function (event, target) { return this._onMusicEntryRemove(event, target.dataset.entryId); },
+      musicEntryQueue: function (event, target) { return this._onMusicEntryQueue(event, target.dataset.entryId); },
+      musicEntryMove: function (event, target) { return this._onMusicEntryMove(event, target.dataset.entryId, target.dataset.direction); },
+      musicQueueRemove: function (event, target) { return this._onMusicQueueRemove(event, target.dataset.occurrenceId); },
+      musicQueueClear: function (event) { return this._onMusicQueueClear(event); },
+      musicPlaylistCreate: function (event) { return this._onMusicPlaylistCreate(event); },
+      musicPlaylistRename: function (event) { return this._onMusicPlaylistRename(event); },
+      musicPlaylistDelete: function (event) { return this._onMusicPlaylistDelete(event); },
+      musicImportNative: function (event) { return this._onMusicImportNative(event); },
       minimize: function () { return this.minimize(); }
     }
   };
@@ -139,6 +155,9 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     this._mixerDragValue = null;
     this._layerGainStates = new Map();
     this._layerDragId = null;
+    this._musicSearch = '';
+    this._draggingMusicEntryId = null;
+    this._musicDropTarget = null;
     this._renderedSessionSignature = null;
     this._renderDeferred = false;
     this._renderLoop = null;
@@ -152,8 +171,16 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       && active.matches('[data-ss-amb-new-mix], [data-ss-amb-mix-name]'));
   }
 
+  /** True while the user is typing in a Music edit/search input. */
+  _isEditingMusicInput() {
+    const active = this.element?.ownerDocument?.activeElement;
+    return Boolean(active && typeof active.matches === 'function'
+      && active.matches('[data-ss-music-search], [data-ss-music-new], [data-ss-music-name]'));
+  }
+
   render(options = {}) {
-    if ((this._mixerDragChannel !== null || this._layerDragId !== null || this._isEditingAmbienceInput()) && !options?.force) {
+    const editing = this._isEditingAmbienceInput() || this._isEditingMusicInput();
+    if ((this._mixerDragChannel !== null || this._layerDragId !== null || editing) && !options?.force) {
       this._renderDeferred = true;
       return Promise.resolve(this);
     }
@@ -169,7 +196,8 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         const opts = this._pendingRenderOptions;
         this._pendingRenderOptions = null;
         await super.render(opts);
-        if ((this._mixerDragChannel !== null || this._layerDragId !== null || this._isEditingAmbienceInput()) && !opts?.force) {
+        const stillEditing = this._isEditingAmbienceInput() || this._isEditingMusicInput();
+        if ((this._mixerDragChannel !== null || this._layerDragId !== null || stillEditing) && !opts?.force) {
           this._renderDeferred = true;
           break;
         }
@@ -235,6 +263,9 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       if (['activeMixId', 'transitionMs', 'transitionSeq'].includes(key)) continue;
       if (value && typeof value === 'object') layerActive[key] = Boolean(value.active);
     }
+    const transport = sessionState?.transportState && typeof sessionState.transportState === 'object'
+      ? sessionState.transportState
+      : {};
     return JSON.stringify({
       mode: sessionState?.mode ?? 'soundstage',
       suspended: Boolean(sessionState?.suspended),
@@ -245,6 +276,16 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         activeMixId: layerState.activeMixId ?? null,
         transitionMs: Number(layerState.transitionMs) || 0,
         layerActive
+      },
+      music: {
+        playlistId: transport.playlistId ?? null,
+        entryId: transport.entryId ?? null,
+        occurrenceId: transport.occurrenceId ?? null,
+        state: transport.state ?? 'stopped',
+        shuffle: Boolean(transport.shuffle),
+        repeat: transport.repeat ?? 'none',
+        position: Math.floor(Number(transport.position) || 0),
+        queue: (transport.explicitQueue ?? []).map((item) => item?.occurrenceId ?? item?.entryId ?? null)
       }
     });
   }
@@ -364,6 +405,12 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
 
   _currentBoardId() {
     return this._currentSession()?.boardState?.activeBoardId ?? 'default';
+  }
+
+  _activeMusicPlaylistId() {
+    return this._currentSession()?.transportState?.playlistId
+      ?? this.soundstage.musicManager?.getState?.().playlistId
+      ?? null;
   }
 
   _localize(key) {
@@ -645,6 +692,88 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       ? ambientActiveLabel
       : this._localize('SOUNDSTAGE.AmbientIdle');
 
+    // Music channel projection: catalog playlists/entries + session transport + local manager state.
+    const transportRaw = sessionState?.transportState && typeof sessionState.transportState === 'object'
+      ? sessionState.transportState
+      : {};
+    const localMusicState = this.soundstage.musicManager?.getState?.() ?? {};
+    const musicTransport = { ...localMusicState, ...transportRaw };
+    const musicPlaylistId = musicTransport.playlistId ?? null;
+    const musicPlaylistCatalog = Object.values(catalog.playlists ?? {});
+    const musicPlaylists = musicPlaylistCatalog
+      .slice()
+      .sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? '')))
+      .map((playlist) => ({
+        id: playlist.id,
+        name: playlist.name ?? playlist.id,
+        entryCount: (playlist.entryOrder ?? []).length,
+        selected: playlist.id === musicPlaylistId
+      }));
+    const selectedMusicPlaylist = musicPlaylistId ? (catalog.playlists?.[musicPlaylistId] ?? null) : null;
+    let rawMusicEntries = [];
+    if (selectedMusicPlaylist) {
+      rawMusicEntries = library?.getPlaylistEntries?.(musicPlaylistId)
+        ?? (selectedMusicPlaylist.entryOrder ?? [])
+          .map((entryId) => catalog.playlistEntries?.[entryId])
+          .filter(Boolean);
+    }
+    const musicSearchTerm = this._musicSearch.trim().toLowerCase();
+    const musicEntryRows = rawMusicEntries.map((entry, index) => {
+      const asset = library?.getAsset?.(entry.assetId);
+      const label = entry.label ?? asset?.name ?? entry.id;
+      const assetName = asset?.name ?? '';
+      const haystack = `${label} ${assetName}`.toLowerCase();
+      return {
+        id: entry.id,
+        playlistId: musicPlaylistId,
+        assetId: entry.assetId,
+        label,
+        assetName,
+        durationText: formatTime(asset?.duration ?? 0),
+        current: entry.id === (musicTransport.entryId ?? null),
+        index,
+        canMoveUp: index > 0,
+        canMoveDown: index >= 0 && index < rawMusicEntries.length - 1,
+        hidden: Boolean(musicSearchTerm && !haystack.includes(musicSearchTerm))
+      };
+    });
+    const visibleMusicEntries = musicEntryRows.filter((entry) => !entry.hidden);
+    const currentMusicEntry = musicEntryRows.find((entry) => entry.current) ?? null;
+    const musicQueue = (Array.isArray(musicTransport.explicitQueue) ? musicTransport.explicitQueue : [])
+      .map((item, index) => {
+        const entry = rawMusicEntries.find((candidate) => candidate.id === item.entryId)
+          ?? catalog.playlistEntries?.[item.entryId]
+          ?? null;
+        const asset = library?.getAsset?.(item.assetId ?? entry?.assetId);
+        return {
+          occurrenceId: item.occurrenceId ?? `${item.entryId}_${index}`,
+          entryId: item.entryId,
+          label: entry?.label ?? asset?.name ?? item.entryId,
+          assetName: asset?.name ?? ''
+        };
+      });
+    const musicDuration = Math.max(0, Number(musicTransport.duration) || 0);
+    const rawPosition = Math.max(0, Number(musicTransport.position) || 0);
+    const musicPosition = musicDuration > 0 ? Math.min(rawPosition, musicDuration) : rawPosition;
+    const musicProgress = musicDuration > 0 ? Math.round((musicPosition / musicDuration) * 100) : 0;
+    const musicState = ['playing', 'paused'].includes(musicTransport.state) ? musicTransport.state : 'stopped';
+    const musicRepeat = ['none', 'one', 'all'].includes(musicTransport.repeat) ? musicTransport.repeat : 'none';
+    const musicRepeatLabel = this._localize(
+      musicRepeat === 'one' ? 'SOUNDSTAGE.RepeatOne'
+        : musicRepeat === 'all' ? 'SOUNDSTAGE.RepeatAll'
+          : 'SOUNDSTAGE.RepeatNone'
+    );
+    let musicNativePlaylists = [];
+    try {
+      const collection = game.playlists;
+      const natives = collection?.contents ?? (collection ? Array.from(collection) : []);
+      musicNativePlaylists = (natives ?? []).map((playlist) => ({ id: playlist.id, name: playlist.name }));
+    } catch (error) {
+      musicNativePlaylists = [];
+    }
+    const currentMusicLabel = currentMusicEntry?.label
+      ?? (musicTransport.assetId ? (library?.getAsset?.(musicTransport.assetId)?.name ?? '') : '');
+
     const mode = sessionState?.mode ?? 'soundstage';
     const isNative = mode === 'native';
     const suspended = Boolean(sessionState?.suspended);
@@ -691,7 +820,14 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         id: 'music',
         label: tabLabels.music,
         icon: 'fa-solid fa-music',
-        hint: this._localize('SOUNDSTAGE.MusicEmpty'),
+        hint: this._localize('SOUNDSTAGE.MusicIdle'),
+        isMusic: true,
+        musicTrackLabel: currentMusicLabel,
+        musicPlaylistName: selectedMusicPlaylist?.name ?? '',
+        musicState,
+        musicPlaying: musicState === 'playing',
+        musicPaused: musicState === 'paused',
+        musicTimeText: `${formatTime(musicPosition)} / ${musicDuration > 0 ? formatTime(musicDuration) : '--:--'}`,
         items: []
       });
     }
@@ -757,6 +893,30 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         { id: 'md', label: this._localize('SOUNDSTAGE.TileMedium'), selected: this._tileSize === 'md' },
         { id: 'lg', label: this._localize('SOUNDSTAGE.TileLarge'), selected: this._tileSize === 'lg' }
       ],
+      musicPlaylistId,
+      musicPlaylists,
+      selectedMusicPlaylist,
+      musicEntries: visibleMusicEntries,
+      musicHasPlaylists: musicPlaylists.length > 0,
+      musicHasEntries: rawMusicEntries.length > 0,
+      musicQueue,
+      musicSearch: this._musicSearch,
+      musicState,
+      musicPlaying: musicState === 'playing',
+      musicPaused: musicState === 'paused',
+      musicStopped: musicState === 'stopped',
+      musicShuffle: Boolean(musicTransport.shuffle),
+      musicRepeat,
+      musicRepeatLabel,
+      musicPosition,
+      musicDuration,
+      musicProgress,
+      musicTimeText: formatTime(musicPosition),
+      musicDurationText: musicDuration > 0 ? formatTime(musicDuration) : '--:--',
+      musicCurrentLabel: currentMusicLabel,
+      musicPlaylistName: selectedMusicPlaylist?.name ?? '',
+      musicNativePlaylists,
+      showMusicAdd: Boolean(showGridEdit && this._activeTab === 'music' && musicPlaylistId && selectedMusicPlaylist),
       showGridEdit,
       editUnlocked: this._editUnlocked,
       userIsGM: Boolean(game.user?.isGM),
@@ -788,6 +948,30 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     this.element.querySelectorAll('[data-action="ambienceMixChange"]').forEach((select) => {
       select.addEventListener('change', () => {
         this._onAmbienceMixChange(select.value);
+      });
+    });
+
+    this.element.querySelectorAll('[data-action="musicPlaylistChange"]').forEach((select) => {
+      select.addEventListener('change', () => {
+        this._onMusicPlaylistChange(select.value);
+      });
+    });
+
+    this.element.querySelectorAll('[data-ss-music-search]').forEach((input) => {
+      input.addEventListener('change', () => {
+        this._musicSearch = input.value ?? '';
+        if (this.rendered) this.render();
+      });
+    });
+
+    this.element.querySelectorAll('[data-ss-music-search], [data-ss-music-new], [data-ss-music-name]').forEach((input) => {
+      input.addEventListener('focusout', () => {
+        setTimeout(() => {
+          if (this._renderDeferred && !this._isEditingMusicInput() && !this._isEditingAmbienceInput() && this.rendered) {
+            this._renderDeferred = false;
+            this.render();
+          }
+        }, 0);
       });
     });
 
@@ -884,6 +1068,79 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     });
 
     this._bindDragAndDrop();
+    this._bindMusicDragAndDrop();
+  }
+
+  _bindMusicDragAndDrop() {
+    if (!this.element || !this._canEdit()) return;
+    const items = this.element.querySelectorAll('.ss-music-entry[draggable="true"]');
+    items.forEach((item) => {
+      const entryId = item.dataset.entryId;
+      item.addEventListener('dragstart', (event) => {
+        if (!this._canEdit()) {
+          event.preventDefault();
+          return;
+        }
+        this._draggingMusicEntryId = entryId;
+        item.classList.add('dragging');
+        event.dataTransfer?.setData('text/plain', entryId);
+        if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+      });
+      item.addEventListener('dragend', () => {
+        this._draggingMusicEntryId = null;
+        this._musicDropTarget = null;
+        item.classList.remove('dragging');
+        this._clearMusicDropMarkers();
+      });
+      item.addEventListener('dragover', (event) => {
+        if (!this._draggingMusicEntryId || this._draggingMusicEntryId === entryId) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+        const rect = item.getBoundingClientRect();
+        const after = event.clientY > rect.top + rect.height / 2;
+        this._musicDropTarget = { entryId, after };
+        this._clearMusicDropMarkers();
+        item.classList.add(after ? 'drop-after' : 'drop-before');
+      });
+      item.addEventListener('dragleave', () => {
+        if (this._musicDropTarget?.entryId === entryId) this._musicDropTarget = null;
+        item.classList.remove('drop-before', 'drop-after');
+      });
+      item.addEventListener('drop', async (event) => {
+        event.preventDefault();
+        const dragged = this._draggingMusicEntryId;
+        const targetId = entryId;
+        const after = this._musicDropTarget?.after ?? false;
+        this._draggingMusicEntryId = null;
+        this._musicDropTarget = null;
+        this._clearMusicDropMarkers();
+        if (!dragged || dragged === targetId) return;
+        await this._reorderDroppedMusicEntry(dragged, targetId, after);
+      });
+    });
+  }
+
+  _clearMusicDropMarkers() {
+    this.element?.querySelectorAll('.ss-music-entry.drop-before, .ss-music-entry.drop-after')
+      .forEach((el) => el.classList.remove('drop-before', 'drop-after'));
+  }
+
+  async _reorderDroppedMusicEntry(draggedId, targetId, after) {
+    if (!this._canEdit()) return;
+    const playlistId = this._activeMusicPlaylistId();
+    if (!playlistId) return;
+    const entries = this.soundstage.library?.getPlaylistEntries?.(playlistId) ?? [];
+    const order = entries.map((entry) => entry.id);
+    const from = order.indexOf(draggedId);
+    if (from < 0) return;
+    order.splice(from, 1);
+    let targetIndex = order.indexOf(targetId);
+    if (targetIndex < 0) return;
+    if (after) targetIndex += 1;
+    order.splice(targetIndex, 0, draggedId);
+    const result = await this.soundstage.importManager.reorderPlaylistEntries(playlistId, order);
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+    if (this.rendered) this.render();
   }
 
   _bindDragAndDrop() {
@@ -1564,41 +1821,170 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   async _onPlayMusic() {
-    await this._submit({ type: 'playMusic' });
+    const result = await this._submit({ type: 'playMusic' });
+    if (result?.success === false) this._notify('warn', 'SOUNDSTAGE.MusicFailed', result?.error ?? '');
   }
 
   async _onPauseMusic() {
-    await this._submit({ type: 'pauseMusic' });
+    const result = await this._submit({ type: 'pauseMusic' });
+    if (result?.success === false) this._notify('warn', 'SOUNDSTAGE.MusicFailed', result?.error ?? '');
   }
 
   async _onStopMusic() {
-    await this._submit({ type: 'stopMusic' });
+    const result = await this._submit({ type: 'stopMusic' });
+    if (result?.success === false) this._notify('warn', 'SOUNDSTAGE.MusicFailed', result?.error ?? '');
   }
 
   async _onNextMusic() {
-    await this._submit({ type: 'nextMusic' });
+    const result = await this._submit({ type: 'nextMusic' });
+    if (result?.success === false) this._notify('warn', 'SOUNDSTAGE.MusicFailed', result?.error ?? '');
   }
 
   async _onPreviousMusic() {
-    await this._submit({ type: 'previousMusic' });
+    const result = await this._submit({ type: 'previousMusic' });
+    if (result?.success === false) this._notify('warn', 'SOUNDSTAGE.MusicFailed', result?.error ?? '');
   }
 
   async _onSeekMusic(event, position) {
     const value = Math.max(0, Number.isFinite(position) ? position : 0);
-    await this._submit({ type: 'seekMusic', position: value });
+    const result = await this._submit({ type: 'seekMusic', position: value });
+    if (result?.success === false) this._notify('warn', 'SOUNDSTAGE.MusicFailed', result?.error ?? '');
   }
 
   async _onShuffleMusic() {
-    const musicState = this.soundstage.musicManager.getState();
-    this.soundstage.musicManager.setShuffle(!musicState.shuffle);
+    const transport = this._currentSession()?.transportState ?? {};
+    const current = transport.shuffle ?? Boolean(this.soundstage.musicManager?.getState?.().shuffle);
+    const result = await this._submit({ type: 'setMusicShuffle', enabled: !current });
+    if (result?.success === false) this._notify('warn', 'SOUNDSTAGE.MusicFailed', result?.error ?? '');
     if (this.rendered) this.render();
   }
 
   async _onRepeatMusic() {
-    const musicState = this.soundstage.musicManager.getState();
+    const transport = this._currentSession()?.transportState ?? {};
+    const current = transport.repeat ?? this.soundstage.musicManager?.getState?.().repeat ?? 'none';
     const modes = ['none', 'one', 'all'];
-    const currentIndex = Math.max(0, modes.indexOf(musicState.repeat));
-    this.soundstage.musicManager.setRepeat(modes[(currentIndex + 1) % modes.length]);
+    const currentIndex = Math.max(0, modes.indexOf(current));
+    const result = await this._submit({ type: 'setMusicRepeat', mode: modes[(currentIndex + 1) % modes.length] });
+    if (result?.success === false) this._notify('warn', 'SOUNDSTAGE.MusicFailed', result?.error ?? '');
+    if (this.rendered) this.render();
+  }
+
+  async _onMusicPlaylistChange(playlistId) {
+    if (!playlistId) return;
+    const result = await this._submit({ type: 'loadPlaylist', playlistId });
+    if (result?.success === false) this._notify('warn', 'SOUNDSTAGE.MusicFailed', result?.error ?? '');
+    if (this.rendered) this.render();
+  }
+
+  async _onMusicPlayEntry(event, entryId, playlistId = null) {
+    const targetPlaylist = playlistId || this._activeMusicPlaylistId();
+    if (!targetPlaylist || !entryId) return;
+    const result = await this._submit({ type: 'playMusicEntry', playlistId: targetPlaylist, entryId });
+    if (result?.success === false) this._notify('warn', 'SOUNDSTAGE.MusicFailed', result?.error ?? '');
+  }
+
+  async _onMusicEntryAdd(event, assetId) {
+    if (!this._canEdit() || !assetId) return { success: false, error: 'Permission denied' };
+    const playlistId = this._activeMusicPlaylistId();
+    if (!playlistId) {
+      this._notify('warn', 'SOUNDSTAGE.MusicNoPlaylist');
+      return { success: false, error: 'No playlist selected' };
+    }
+    const result = await this.soundstage.importManager.addPlaylistEntry(playlistId, assetId);
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+    else this._notify('info', 'SOUNDSTAGE.MusicEntryAdded');
+    if (this.rendered) this.render();
+    return result;
+  }
+
+  async _onMusicEntryRemove(event, entryId) {
+    if (!this._canEdit() || !entryId) return { success: false, error: 'Permission denied' };
+    const playlistId = this._activeMusicPlaylistId();
+    if (!playlistId) return { success: false, error: 'No playlist selected' };
+    const result = await this.soundstage.importManager.removePlaylistEntry(playlistId, entryId);
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.DeleteFailed', result?.error ?? '');
+    else this._notify('info', 'SOUNDSTAGE.MusicEntryRemoved');
+    if (this.rendered) this.render();
+    return result;
+  }
+
+  async _onMusicEntryQueue(event, entryId) {
+    if (!entryId) return;
+    const playlistId = this._activeMusicPlaylistId();
+    const result = await this._submit({ type: 'enqueueMusicEntry', playlistId, entryId });
+    if (result?.success === false) this._notify('warn', 'SOUNDSTAGE.MusicFailed', result?.error ?? '');
+    if (this.rendered) this.render();
+  }
+
+  async _onMusicEntryMove(event, entryId, direction) {
+    if (!this._canEdit() || !entryId || !['up', 'down'].includes(direction)) return;
+    const playlistId = this._activeMusicPlaylistId();
+    if (!playlistId) return;
+    const result = await this.soundstage.importManager.movePlaylistEntry(playlistId, entryId, direction);
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+    if (this.rendered) this.render();
+  }
+
+  async _onMusicQueueRemove(event, occurrenceId) {
+    if (!occurrenceId) return;
+    const result = await this._submit({ type: 'removeQueuedMusic', occurrenceId });
+    if (result?.success === false) this._notify('warn', 'SOUNDSTAGE.MusicFailed', result?.error ?? '');
+    if (this.rendered) this.render();
+  }
+
+  async _onMusicQueueClear() {
+    const result = await this._submit({ type: 'clearMusicQueue' });
+    if (result?.success === false) this._notify('warn', 'SOUNDSTAGE.MusicFailed', result?.error ?? '');
+    if (this.rendered) this.render();
+  }
+
+  async _onMusicPlaylistCreate() {
+    if (!this._canEdit() || !this.element) return;
+    const name = this.element.querySelector('[data-ss-music-new]')?.value ?? '';
+    const result = await this.soundstage.importManager.createPlaylist(name);
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+    else {
+      this._notify('info', 'SOUNDSTAGE.MusicPlaylistCreated', result.playlist?.name ?? name);
+      await this._submit({ type: 'loadPlaylist', playlistId: result.playlistId });
+    }
+    if (this.rendered) this.render();
+  }
+
+  async _onMusicPlaylistRename() {
+    if (!this._canEdit() || !this.element) return;
+    const playlistId = this._activeMusicPlaylistId();
+    if (!playlistId) return this._notify('warn', 'SOUNDSTAGE.MusicNoPlaylist');
+    const name = this.element.querySelector('[data-ss-music-name]')?.value ?? '';
+    const result = await this.soundstage.importManager.updatePlaylist(playlistId, { name });
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
+    else this._notify('info', 'SOUNDSTAGE.MusicPlaylistRenamed', result.playlist?.name ?? name);
+    if (this.rendered) this.render();
+  }
+
+  async _onMusicPlaylistDelete() {
+    if (!this._canEdit()) return;
+    const playlistId = this._activeMusicPlaylistId();
+    if (!playlistId) return this._notify('warn', 'SOUNDSTAGE.MusicNoPlaylist');
+    const result = await this.soundstage.importManager.deletePlaylist(playlistId);
+    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.DeleteFailed', result?.error ?? '');
+    else {
+      this._notify('info', 'SOUNDSTAGE.MusicPlaylistDeleted');
+      await this._submit({ type: 'unloadMusic' });
+    }
+    if (this.rendered) this.render();
+  }
+
+  async _onMusicImportNative() {
+    if (!this._canEdit() || !this.element) return;
+    const nativeId = this.element.querySelector('[data-ss-music-native]')?.value ?? '';
+    if (!nativeId) return;
+    const result = await this.soundstage.importManager.importNativePlaylist(nativeId);
+    if (result?.status !== 'registered') {
+      this._notify('warn', 'SOUNDSTAGE.MusicImportFailed', result?.error ?? '');
+    } else {
+      this._notify('info', 'SOUNDSTAGE.MusicImported');
+      if (result.assetId) await this._submit({ type: 'loadPlaylist', playlistId: result.assetId });
+    }
     if (this.rendered) this.render();
   }
 

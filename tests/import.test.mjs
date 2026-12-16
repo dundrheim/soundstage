@@ -423,3 +423,60 @@ test("addAssetToSoundboard creates the default board and one SFX button per asse
   const missing = await importer.addAssetToSoundboard("nope");
   assert.equal(missing.success, false);
 });
+
+test("playlist CRUD/reorder is logical, validates order and keeps assets", async () => {
+  const { importer, store } = await setup();
+  const imported = await importer.importFiles([
+    { name: "one.ogg", size: 5, type: "audio/ogg" },
+    { name: "two.ogg", size: 5, type: "audio/ogg" },
+    { name: "three.ogg", size: 5, type: "audio/ogg" }
+  ]);
+  const [a1, a2, a3] = imported.map((item) => item.assetId);
+
+  const created = await importer.createPlaylist("Main Theme");
+  assert.equal(created.success, true);
+  assert.equal((await importer.createPlaylist("main theme")).error, "Playlist already exists");
+  const playlistId = created.playlistId;
+
+  const e1 = await importer.addPlaylistEntry(playlistId, a1);
+  const e2 = await importer.addPlaylistEntry(playlistId, a2);
+  const e3 = await importer.addPlaylistEntry(playlistId, a3);
+  assert.ok(e1.success && e2.success && e3.success);
+  assert.deepEqual(store.getCatalog().playlists[playlistId].entryOrder, [e1.entryId, e2.entryId, e3.entryId]);
+
+  const renamedEntry = await importer.updatePlaylistEntry(playlistId, e2.entryId, { label: "Second Theme" });
+  assert.equal(renamedEntry.success, true);
+  assert.equal(store.getCatalog().playlistEntries[e2.entryId].label, "Second Theme");
+
+  const moved = await importer.movePlaylistEntry(playlistId, e3.entryId, "up");
+  assert.equal(moved.success, true);
+  assert.deepEqual(store.getCatalog().playlists[playlistId].entryOrder, [e1.entryId, e3.entryId, e2.entryId]);
+
+  const invalid = await importer.reorderPlaylistEntries(playlistId, [e1.entryId, e1.entryId, e2.entryId]);
+  assert.equal(invalid.error, "Invalid order");
+  const reordered = await importer.reorderPlaylistEntries(playlistId, [e2.entryId, e1.entryId, e3.entryId]);
+  assert.equal(reordered.success, true);
+  assert.deepEqual(store.getCatalog().playlists[playlistId].entryOrder, [e2.entryId, e1.entryId, e3.entryId]);
+
+  const renamed = await importer.updatePlaylist(playlistId, { name: "Renamed Theme" });
+  assert.equal(renamed.success, true);
+  assert.equal(store.getCatalog().playlists[playlistId].name, "Renamed Theme");
+
+  const removed = await importer.removePlaylistEntry(playlistId, e2.entryId);
+  assert.equal(removed.success, true);
+  assert.equal(removed.fileDeleted, false);
+  assert.equal(store.getCatalog().playlistEntries[e2.entryId], undefined);
+  assert.equal(Object.keys(store.getCatalog().assets).length, 3, "asset remains after removing the entry");
+
+  const deleted = await importer.deletePlaylist(playlistId);
+  assert.equal(deleted.success, true);
+  assert.equal(deleted.fileDeleted, false);
+  assert.equal(store.getCatalog().playlists[playlistId], undefined);
+  assert.equal(store.getCatalog().playlistEntries[e1.entryId], undefined);
+  assert.equal(Object.keys(store.getCatalog().assets).length, 3, "assets remain after deleting the playlist");
+
+  globalThis.game.user = { id: "player1", isGM: false };
+  assert.equal((await importer.createPlaylist("Hack")).error, "Permission denied");
+  assert.equal((await importer.addPlaylistEntry(playlistId, a1)).error, "Permission denied");
+  assert.equal((await importer.deletePlaylist(playlistId)).error, "Permission denied");
+});
