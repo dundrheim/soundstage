@@ -338,3 +338,17 @@ test("only manual music can resume under automation suspension, never in Native"
   }
   assert.deepEqual(calls, [true, false, true]);
 });
+
+test("moving the current track preserves its voice and continues at the next surviving entry", async () => {
+  installFakeFoundry();
+  const library = makeLibrary();
+  const music = new MusicManager(new AudioEngine(), library);
+  await music.playEntry("p1", "e2");
+  const voice = music._currentVoice;
+  library.getPlaylist("p1").entryOrder = ["e1","e3"];
+  music.refreshCurrentPlaylist();
+  assert.equal(music._currentVoice, voice);
+  voice.sound.emit("end");
+  await new Promise(resolve => setTimeout(resolve,0));
+  assert.equal(music.getState().entryId,"e3");
+});

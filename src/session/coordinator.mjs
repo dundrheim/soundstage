@@ -269,9 +269,9 @@ export class SessionCoordinator {
     }
     const canExecute = this.permissionManager.can(
       authorId,
-      command.action || command.type,
-      command.targetType || "global",
-      command.targetId ?? command.layerId ?? command.soundscapeId ?? null
+      command.type,
+      "global",
+      command.layerId ?? command.playlistId ?? command.mixId ?? null
     );
 
     if (!canExecute) {
@@ -467,6 +467,44 @@ export class SessionCoordinator {
         state.layerState.transitionMs = clampTransitionMs(command.transitionMs, 1000);
         return { success: true };
       }
+      case "editAmbience": {
+        const layers = this.worldStore.getCatalog().ambientLayers ?? {};
+        const previous = state.layerState ?? {};
+        const ids = command.ids;
+        const reserved = ["transitionMs", "transitionSeq", "activeMixId"];
+        if (!Array.isArray(ids) || new Set(ids).size !== ids.length || ids.some(id =>
+          typeof id !== "string" || FORBIDDEN_KEYS.has(id) || reserved.includes(id) || !Object.hasOwn(layers,id))) {
+          return {success:false, error:"Invalid layers"};
+        }
+        if ((previous.activeMixId ?? null) !== (command.mixId ?? null)) return {success:false,error:"Mix changed"};
+        const next = { ...previous };
+        const fade = clampTransitionMs(previous.transitionMs,1000);
+        switch (command.operation) {
+          case "free":
+            next.activeMixId = null;
+            break;
+          case "remove":
+            for (const id of ids) delete next[id];
+            break;
+          case "order":
+          case "add":
+          case "play":
+          case "stop":
+            for (const id of ids) {
+              const entry = previous[id] ?? {layerId:id,active:false,gain:1};
+              if (command.operation === "order") delete next[id];
+              next[id] = ["play","stop"].includes(command.operation)
+                ? {...entry,active:command.operation === "play",fadeIn:fade,fadeOut:fade,fadeMs:0}
+                : entry;
+            }
+            break;
+          default: return {success:false,error:"Invalid ambience operation"};
+        }
+        if (!previous.activeMixId && command.operation === "order") state.ambientOrder = [...ids];
+        state.layerState = next;
+        if (["play","stop","remove"].includes(command.operation)) await this._syncAmbienceState(state);
+        return {success:true};
+      }
       case "applyMix": {
         const { mixId } = command;
         if (!mixId || typeof mixId !== "string") {
@@ -502,8 +540,8 @@ export class SessionCoordinator {
             layerId,
             active: Boolean(link.active),
             gain: clamp01(link.gain, 1),
-            fadeIn: nonNegative(link.fadeIn, transitionMs),
-            fadeOut: nonNegative(link.fadeOut, transitionMs)
+            fadeIn: command.useFade ? transitionMs : nonNegative(link.fadeIn, transitionMs),
+            fadeOut: command.useFade ? transitionMs : nonNegative(link.fadeOut, transitionMs)
           };
         }
         // Operational state is replaced as a whole so layers absent from the new mix stop;

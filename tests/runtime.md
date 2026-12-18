@@ -1,3 +1,12 @@
+## Complemento de Ambience e Music · 16/12/2026
+
+Base local `863aca6` com alterações na branch `soundstage-qol`. Ensaio dirigido no Chromium com Playwright, GM no mundo de desenvolvimento `echoes-test`, Foundry 14.371 e Echoes 3.1.2.
+
+- Criar uma playlist e soltar dois WAV em Music e um em Ambience. Usar File e DataTransfer no navegador com WAV sintéticos já cadastrados. Conferido o acréscimo de duas faixas e uma camada, sem duplicar os arquivos. Esse percurso reutilizou os arquivos existentes e não mediu o envio de um arquivo novo pelo sistema operacional.
+- Abrir Adicionar áudio e arrastar uma linha da coleção para cada aba. Confirmados mais uma camada e uma faixa. Reordenar a última faixa para o início e filtrar a lista durante a digitação. Ordem, resultado único, busca sem resultado e limpeza conferidos.
+- Ajustar uma camada para 42%, enfileirar uma faixa e acionar Play. O motor indicou as duas vozes tocando. A posição mudou para 0:03 ao mover o controle. [Music em 900 × 600](../docs/evidence/screenshots/qol-music-900x600.png). Catálogo restaurado e comparado com o inicial. Sem escuta humana.
+- Conferir a janela de 720 × 520 com o texto em português e dados simulados apenas na apresentação. Ambos os painéis tiveram 698 px de largura útil sem excesso horizontal. [Ambience com dados de exemplo](../docs/evidence/screenshots/qol-ambience-720x520.png).
+
 # RF10 · Simplification & Stability · SS-FUNC-001 0.6
 
 Em `echoes-test` com GM e jogador de desenvolvimento, conferir `game.ready`, build, módulo ativo e catálogo inicial. Usar arquivos sintéticos e comparar catálogo e layout com o estado inicial após restaurar. Não apagar arquivos. Os ensaios de upload deixam mídia sintética no diretório de teste.

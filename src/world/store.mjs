@@ -45,14 +45,15 @@ export class WorldStore {
     try {
       const stored = game.settings.get("soundstage", CATALOG_KEY);
       if (stored && this._validateCatalog(stored)) {
-        this._catalog = stored;
+        this._catalog = structuredClone(stored);
         this._revision = stored.revision || 0;
         console.log(`Soundstage | Catalog loaded (rev ${this._revision})`);
       } else {
         this._catalog = this._createEmptyCatalog();
-        console.log("Soundstage | No valid catalog found, created empty");
+        this._readOnly = stored != null && (typeof stored !== "object" || Array.isArray(stored) || Object.keys(stored).length > 0);
       }
     } catch (error) {
+      this._readOnly = true;
       console.error("Soundstage | Failed to load catalog:", error);
       this._catalog = this._createEmptyCatalog();
     }
@@ -83,10 +84,15 @@ export class WorldStore {
     const incomingRevision = Number(stored.revision) || 0;
     if (this._loaded && incomingRevision <= this._revision) return false;
     this._catalog = stored;
+    this._readOnly = false;
     this._revision = incomingRevision;
     this._loaded = true;
     console.log(`Soundstage | Catalog synced from world (rev ${this._revision})`);
     return true;
+  }
+
+  get readOnly() {
+    return Boolean(this._readOnly);
   }
 
   /**
@@ -105,6 +111,9 @@ export class WorldStore {
    * @returns {Promise<{success: boolean, revision?: number, error?: string}>}
    */
   async saveCatalog(catalog, baseRevision) {
+    if (!game.user?.isGM) return { success: false, error: "Permission denied" };
+    if (this._readOnly) return { success: false, error: "Catalog unavailable. Restore a valid catalog before saving." };
+    if (this._saving) return { success: false, error: "Catalog save in progress" };
     // Validate revision match (optimistic locking)
     if (baseRevision !== this._revision) {
       return {
@@ -123,15 +132,16 @@ export class WorldStore {
     const catalogToSave = { ...catalog, revision: newRevision, schemaVersion: CATALOG_SCHEMA_VERSION };
 
     try {
+      this._saving = true;
       await game.settings.set("soundstage", CATALOG_KEY, catalogToSave);
-      this._catalog = catalogToSave;
+      this._catalog = structuredClone(catalogToSave);
       this._revision = newRevision;
       console.log(`Soundstage | Catalog saved (rev ${newRevision})`);
       return { success: true, revision: newRevision };
     } catch (error) {
       console.error("Soundstage | Failed to save catalog:", error);
       return { success: false, error: error.message };
-    }
+    } finally { this._saving = false; }
   }
 
   /**
@@ -181,7 +191,7 @@ export class WorldStore {
       "soundscapes", "sceneLinks", "automations", "tags"
     ];
 
-    return requiredCollections.every(key => key in catalog);
+    return requiredCollections.every(key => catalog[key] && typeof catalog[key] === "object" && !Array.isArray(catalog[key]));
   }
 
   /**

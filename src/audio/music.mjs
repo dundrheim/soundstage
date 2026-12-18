@@ -261,7 +261,7 @@ export class MusicManager {
    * @private
    */
   async _handleNaturalEnd(item, source) {
-    if (this._repeat === "one") {
+    if (this._repeat === "one" && (source !== "playlist" || this._queue.some(entry => entry.entryId === item.entryId))) {
       const replay = { ...item, occurrenceId: randomId() };
       if (source === "playlist") {
         const index = this._queue.findIndex((entry) => entry.entryId === item.entryId);
@@ -311,11 +311,19 @@ export class MusicManager {
       this.unload();
       return;
     }
-    this._savedOrder = [...(playlist.entryOrder ?? [])];
+    const order = playlist.entryOrder ?? [];
+    if (order.length === this._savedOrder.length && order.every((id,i) => id === this._savedOrder[i])) return;
+    const next = this._queue.slice(this._currentEntryIndex + 1).find(item => order.includes(item.entryId));
+    this._savedOrder = [...order];
     const preserveEntryId = this._currentOccurrence?.source === "playlist"
       ? this._currentOccurrence.entryId
       : null;
     this._rebuildQueue({ preserveEntryId });
+    if (preserveEntryId && !order.includes(preserveEntryId)) {
+      this._currentEntryIndex = next
+        ? this._queue.findIndex(item => item.entryId === next.entryId) - 1
+        : this._queue.length - 1;
+    }
     this._notifyChange();
   }
 

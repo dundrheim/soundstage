@@ -70,6 +70,7 @@
  * @property {string} id
  * @property {string} name
  * @property {string[]} buttonIds
+ * @property {string[]} [groupOrder]
  * @property {Object<string, string[]>} groups
  */
 
@@ -82,6 +83,7 @@
 
 /**
  * @typedef {Object} SFXButton
+ * @property {number} [gain] Linear gain (0–1), defaults to 1.
  * @property {string} id
  * @property {string} assetId
  * @property {string} label
@@ -91,6 +93,9 @@
 
 /**
  * @typedef {Object} AmbientLayer
+ * @property {string} [icon]
+ * @property {string|null} [image]
+ * @property {string} [color]
  * @property {string} id
  * @property {string} assetId
  * @property {string} name

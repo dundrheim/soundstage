@@ -1,12 +1,15 @@
 # Soundstage — Soundboard, Ambience & Music
 
-Módulo em desenvolvimento para Foundry VTT v14. Na [etapa RF10](RULESPEC-0.6.md), o GM controla SFX, Ambience e Music em uma janela. O mixer e Stop All permanecem visíveis durante a preparação e a reprodução.
+Módulo em desenvolvimento para Foundry VTT v14. O GM controla SFX, Ambience e Music em uma janela. O mixer e Stop All permanecem visíveis durante a preparação e a reprodução.
 
-- **Adicionar áudio** abre temporariamente a coleção. Importe arquivos, uma pasta ou uma URL autorizada. Use a prévia para ouvir localmente. Clique no nome para editar os dados e ver os vínculos.
-- **SFX** · Use + SFX para preparar um botão. Clique para disparar. Clique direito abre as opções de nome, ícone e exclusão. O lápis dá acesso às demais propriedades. Grade e grupos reúne filtros e organização.
-- **Ambience** · Use + Amb, ative as camadas e ajuste os volumes. Salve explicitamente para atualizar um mix.
-- **Music** · Crie ou selecione uma playlist, abra Adicionar áudio, use + Music e volte à aba para tocar. Também é possível importar uma playlist nativa por referência. A duração aparece com a faixa carregada. Play autorizado após Stop All retoma só a música.
-- Remover um botão ou faixa preserva o arquivo. Apenas GM edita o catálogo. As automações estão adiadas.
+- **Adicionar** envia arquivos, pastas ou URL ao canal aberto. A Biblioteca reúne o acervo, busca, prévia privada e referências. Na Biblioteca, escolha **Importar em** para definir o destino. A aba atual vem selecionada. Use **Foundry** para aproveitar um arquivo do servidor sem novo upload. O filtro de busca é independente. Use **Ver canal** para abrir o destino após importar ou continue adicionando arquivos na Biblioteca.
+- **Music** · Solte uma pasta na aba ou painel para criar uma playlist com as subpastas. Em caso de nome repetido, complete a lista sem duplicar ou crie outra. Arquivos avulsos vão à lista em edição ou a Músicas avulsas se nenhuma estiver selecionada.
+- **Preparação** · Selecione, crie e organize playlists sem parar a música. Use Play na faixa para iniciar outra lista. Clique no título da música atual para retornar. Abra a fila no rodapé. Use + para criar uma playlist e as reticências para renomear, excluir ou importar uma playlist nativa. Clique com o botão direito na faixa para acessar ações e arraste para reordenar.
+- **Seleção** · Marque faixas, use Ctrl/Cmd ou Shift e escolha copiar, mover, duplicar ou remover. Escape limpa a seleção. O seletor geral abrange os resultados visíveis.
+- **SFX** · Arraste arquivos para a grade ou um grupo. Solte uma pasta na área de importação para criar um grupo. Clique para tocar, use o botão direito para editar e a engrenagem para configurar a grade. Excluir um grupo mantém os efeitos em Sem grupo.
+- **Ambience** · Solte arquivos para criar camadas inativas. Uma pasta pode virar um novo mix. Play, volume, ordem e composição são temporários até salvar. Use **+** para criar um mix com o estado atual ou **Salvar** para atualizar explicitamente. Parar ambiente mantém SFX e Music.
+- **Falhas** · Confira os resultados na Biblioteca. A repetição direta fica disponível para arquivos recuperáveis de um destino conhecido. Se a gravação falhar após o envio, verifique a pasta física antes de tentar novamente.
+- Remover um botão ou faixa preserva o arquivo. Apenas GM edita o catálogo. As automações estão adiadas. Use o menu de reticências ou clique direito na camada para removê-la.
 
 [Retorno RF10](DESIGN_HANDOFF.md) · [Testes dirigidos](tests/runtime.md) · [Histórico até RF09](docs/evidence/E0.md). Validação parcial, sem release.
 

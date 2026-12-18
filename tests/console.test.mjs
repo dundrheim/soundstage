@@ -181,6 +181,7 @@ function richSoundstage(overrides = {}) {
       stopButton: async () => ({ success: true, stopped: 2 })
     },
     importManager: {
+      async batch(edit) { return edit(this,{soundboards:{default:{buttonIds:["b1","b2"]}}}); },
       updateButton: async (id, patch) => { calls.updateButton.push([id, patch]); return { success: true, button: { ...buttons[id], ...patch } }; },
       updateAsset: async (id, patch) => { calls.updateAsset.push([id, patch]); return { success: true }; },
       removeButton: async (id) => { calls.removeButton.push(id); return { success: true }; },
@@ -220,13 +221,13 @@ test("_prepareContext exposes presentation, favorites, groups, overlap counts an
   assert.equal(context.selectedButton.label, "Hit");
   assert.equal(context.selectedButton.assetName, "Hit Audio");
   assert.equal(context.selectedButton.tagsText, "combat, impact");
-  assert.equal(context.buttonGroupOptions.length, 3);
+  assert.deepEqual(context.sfxSections.map(g => g.id), ["g1", ""]);
   assert.equal(context.libraryAssets[0].favorite, true);
   assert.equal(context.libraryAssets[0].tagsText, "combat, impact");
   assert.equal(context.libraryAssets[0].referenceCount, 1);
 });
 
-test("SFX filters (search, favorites, group) narrow the soundboard while server data stays intact", async () => {
+test("SFX filters and collapsible groups narrow the soundboard while server data stays intact", async () => {
   globalThis.game.user = { id: "gm1", isGM: true };
   const app = new ConsoleUI(richSoundstage());
   await app.initialize();
@@ -242,9 +243,9 @@ test("SFX filters (search, favorites, group) narrow the soundboard while server 
   assert.deepEqual(context.sfxButtons.map((b) => b.id), ["b1"]);
 
   app._buttonFavoritesOnly = false;
-  app._buttonGroupFilter = "g1";
+  app._collapsedGroups.add("");
   context = await app._prepareContext({});
-  assert.deepEqual(context.sfxButtons.map((b) => b.id), ["b1"]);
+  assert.deepEqual(context.sfxSections.filter(g=>g.expanded).flatMap(g=>g.items.map(b=>b.id)), ["b1"]);
 
   app._assetTagFilter = "wind";
   context = await app._prepareContext({});
@@ -328,7 +329,7 @@ test("reorder drop, move, delete and group creation persist through ImportManage
   assert.deepEqual(soundstage.calls.removeButton, ["b1"]);
   assert.equal(app._selectedButtonId, null);
 
-  app.element = { querySelector: () => ({ value: "Boss" }), querySelectorAll: () => [] };
+  app.element = { ownerDocument:{defaultView:{prompt:()=>"Boss"}}, querySelector: () => ({ value: "Boss" }), querySelectorAll: () => [] };
   await app._onGroupCreate();
   assert.deepEqual(soundstage.calls.createGroup, [["default", "Boss"]]);
 
@@ -350,7 +351,7 @@ test("group rename/delete and image upload require GM role and call ImportManage
   await app.initialize();
   app._selectedButtonId = "b1";
   app.element = {
-    querySelector: (selector) => (selector.includes("rename-input") ? { value: "Renamed" } : null),
+    ownerDocument:{defaultView:{prompt:()=>"Renamed",confirm:()=>true}},
     querySelectorAll: () => []
   };
 
@@ -371,9 +372,9 @@ test("group rename/delete and image upload require GM role and call ImportManage
   assert.deepEqual(calls.uploadButtonImage, [["b1", "icon.png"]]);
   assert.equal(uploaded.success, true);
 
-  app._buttonGroupFilter = "g1";
+  app._collapsedGroups.add("");
   await app._onGroupDelete({}, "g1");
-  assert.equal(app._buttonGroupFilter, "");
+  assert.equal(app._collapsedGroups.has(""), false);
 });
 
 test("_prepareContext projects ambience mixes, layers, transition and no monitors", async () => {
@@ -443,6 +444,8 @@ test("_prepareContext projects ambience mixes, layers, transition and no monitor
   assert.equal(context.ambientMixes.find((m) => m.id === "m1").selected, true);
   assert.equal(context.ambientTransitionSeconds, "1.2");
   assert.equal(context.ambientTransitionPercent, 12);
+  assert.equal(context.ambientDirty,false);
+  assert.deepEqual(context.fadeOptions.map(o=>o.seconds),[0,1,1.2,3,5,10]);
 
   const rain = context.ambientLayers.find((l) => l.id === "l1");
   assert.equal(rain.active, true);
@@ -465,7 +468,7 @@ test("_prepareContext projects ambience mixes, layers, transition and no monitor
   assert.equal((await app._prepareContext({})).monitors, undefined);
 });
 
-test("ambience operational and structural actions enforce GM permissions and submit/persist correctly", async () => {
+test("ambience operational and structural actions enforce GM permissions and submit/persist correctly", async (t) => {
   globalThis.game.user = { id: "gm1", isGM: true };
   const submitted = [];
   const calls = { createAmbientLayer: [], removeAmbientLayer: [], createAmbientMix: [], updateAmbientMix: [], deleteAmbientMix: [], saveAmbientMix: [], preview: [] };
@@ -476,7 +479,7 @@ test("ambience operational and structural actions enforce GM permissions and sub
       subscribeToPortraits: () => () => {},
       submitCommand: async (command) => { submitted.push(command); return { success: true }; }
     },
-    worldStore: { getCatalog: () => ({ soundscapes: {} }) },
+    worldStore: { getCatalog: () => ({ soundscapes: {},ambientLayers:{l1:{id:"l1"}} }) },
     library: {
       getAssets: () => [], getAllTags: () => [], getFavorites: () => [], getButtonFavorites: () => [],
       getAssetReferences: () => [], getSoundboard: () => null, getGroupsForBoard: () => [], getButtonsForBoard: () => [],
@@ -488,6 +491,7 @@ test("ambience operational and structural actions enforce GM permissions and sub
       previewLayer: async (id) => { calls.preview.push(id); return { success: true }; }
     },
     importManager: {
+      async batch(fn) { return fn(this); },
       createAmbientLayer: async (...args) => { calls.createAmbientLayer.push(args); return { success: true, layerId: "l9", layer: { id: "l9", name: "L9" } }; },
       removeAmbientLayer: async (id) => { calls.removeAmbientLayer.push(id); return { success: true }; },
       createAmbientMix: async (...args) => { calls.createAmbientMix.push(args); return { success: true, mixId: "m9", mix: { id: "m9", name: args[0] } }; },
@@ -499,11 +503,8 @@ test("ambience operational and structural actions enforce GM permissions and sub
   const app = new ConsoleUI(soundstage);
   await app.initialize();
   app.element = {
-    querySelector: (selector) => {
-      if (selector.includes("new-mix")) return { value: "New Mix" };
-      if (selector.includes("mix-name")) return { value: "Renamed" };
-      return null;
-    },
+    ownerDocument: {defaultView:{confirm:()=>true,prompt:key=>key.includes("NewMix")?"New Mix":"Renamed"}},
+    querySelector:()=>null,
     querySelectorAll: () => []
   };
 
@@ -540,6 +541,15 @@ test("ambience operational and structural actions enforce GM permissions and sub
 
   await app._onAmbienceLayerAdd({}, "a1");
   await app._onAmbienceLayerDelete({}, "l1");
+  const api = foundry.applications.api;
+  const previousDialog = api.DialogV2;
+  t.after(() => { api.DialogV2 = previousDialog; });
+  api.DialogV2 = { prompt: async () => null };
+  await app._onAmbienceMixCreate();
+  assert.equal(calls.createAmbientMix.length, 0);
+  api.DialogV2.prompt = async ({ ok }) => ok.callback(null, {
+    form: { elements: { ambientMixName: { value: " New Mix " } } }
+  });
   await app._onAmbienceMixCreate();
   await app._onAmbienceMixRename();
   await app._onAmbienceLinkToggle({}, "l1", false);
@@ -549,10 +559,13 @@ test("ambience operational and structural actions enforce GM permissions and sub
   assert.deepEqual(calls.createAmbientLayer, [["a1"]]);
   assert.deepEqual(calls.removeAmbientLayer, ["l1"]);
   assert.deepEqual(calls.createAmbientMix, [["New Mix"]]);
-  assert.equal(calls.updateAmbientMix.length, 3);
+  assert.equal(calls.updateAmbientMix.length, 1);
   assert.equal(calls.updateAmbientMix[0][1].name, "Renamed");
-  assert.equal(calls.updateAmbientMix[1][1].links.l1, undefined);
-  assert.ok(calls.updateAmbientMix[2][1].links.l1);
+  assert.deepEqual(submitted.filter(c=>c.type==="editAmbience").map(c=>c.operation),["add","remove","remove","add","free"]);
+  assert.equal(calls.saveAmbientMix.length, 1);
+  await app._onAmbienceMixCreate("snapshot");
+  assert.equal(calls.saveAmbientMix[1][0],"m9");
+  assert.equal(calls.saveAmbientMix[1][1].l1.gain, 0.6);
   assert.deepEqual(calls.deleteAmbientMix, ["m1"]);
   assert.deepEqual(calls.preview, ["l1"]);
 });
@@ -657,6 +670,7 @@ test("Music context projects playlists/tracks/queue and music actions submit ses
       addPlaylistEntry: async (...args) => { calls.addPlaylistEntry.push(args); return { success: true }; },
       removePlaylistEntry: async (...args) => { calls.removePlaylistEntry.push(args); return { success: true }; },
       movePlaylistEntry: async (...args) => { calls.movePlaylistEntry.push(args); return { success: true }; },
+      async batch(edit) { return edit(this); },
       createPlaylist: async (...args) => {
         calls.createPlaylist.push(args);
         return { success: true, playlistId: "p3", playlist: { id: "p3", name: args[0] } };
@@ -677,6 +691,7 @@ test("Music context projects playlists/tracks/queue and music actions submit ses
   assert.equal(context.selectedMusicPlaylist.id, "p1");
   assert.deepEqual(context.musicEntries.map((entry) => entry.id), ["e1", "e2"]);
   assert.equal(context.musicEntries[0].current, true);
+  assert.deepEqual(context.musicEntries.map(entry => entry.index), [1, 2]);
   assert.equal(context.musicQueue.length, 1);
   assert.equal(context.musicQueue[0].label, "Chase");
   assert.equal(context.musicTimeText, "0:15");
@@ -689,7 +704,7 @@ test("Music context projects playlists/tracks/queue and music actions submit ses
 
   app._musicSearch = "chase";
   context = await app._prepareContext({});
-  assert.deepEqual(context.musicEntries.map((entry) => entry.id), ["e2"]);
+  assert.deepEqual(context.musicEntries.filter(entry => !entry.hidden).map(entry => entry.id), ["e2"]);
   app._musicSearch = "";
 
   await app._onPlayMusic();
@@ -701,13 +716,13 @@ test("Music context projects playlists/tracks/queue and music actions submit ses
   await app._onMusicPlaylistChange("p2");
   assert.deepEqual(submitted.map((c) => c.type), [
     "playMusic", "setMusicShuffle", "setMusicRepeat", "playMusicEntry",
-    "enqueueMusicEntry", "removeQueuedMusic", "loadPlaylist"
+    "enqueueMusicEntry", "removeQueuedMusic"
   ]);
   assert.equal(submitted[1].enabled, true);
   assert.equal(submitted[2].mode, "none", "repeat cycles all -> none");
   assert.equal(submitted[3].playlistId, "p1");
   assert.equal(submitted[3].entryId, "e2");
-  assert.equal(submitted[6].playlistId, "p2");
+  assert.equal(app._editPlaylist, "p2");
 
   game.user = game.users.get("player1");
   assert.equal((await app._onMusicEntryAdd({}, "a1")).error, "Permission denied");
@@ -726,15 +741,28 @@ test("Music context projects playlists/tracks/queue and music actions submit ses
   await app._onMusicEntryAdd({}, "a1");
   await app._onMusicEntryRemove({}, "e2");
   await app._onMusicEntryMove({}, "e1", "down");
+  app._musicSearch = "old";
+  app.rendered = true;
+  const renders = [];
+  app.render = options => renders.push(options);
   await app._onMusicPlaylistCreate();
+  assert.equal(app._musicSearch, "");
+  assert.equal(settingsStore.get("soundstage.userLayout").musicPlaylistId, "p3");
+  assert.equal(renders.at(-1).force, true);
   await app._onMusicPlaylistRename();
+  app.element.ownerDocument = { defaultView: { confirm: () => false } };
   await app._onMusicPlaylistDelete();
+  assert.equal(calls.deletePlaylist.length, 0);
+  app.element.ownerDocument.defaultView.confirm = () => true;
+  await app._onMusicPlaylistDelete();
+  assert.equal(app._editPlaylist, "p1");
+  assert.equal(settingsStore.get("soundstage.userLayout").musicPlaylistId, "p1");
   await app._onMusicImportNative();
-  assert.deepEqual(calls.addPlaylistEntry, [["p1", "a1"]]);
-  assert.deepEqual(calls.removePlaylistEntry, [["p1", "e2"]]);
-  assert.deepEqual(calls.movePlaylistEntry, [["p1", "e1", "down"]]);
+  assert.deepEqual(calls.addPlaylistEntry, [["p2", "a1"]]);
+  assert.deepEqual(calls.removePlaylistEntry, [["p2", "e2"]]);
+  assert.deepEqual(calls.movePlaylistEntry, [["p2", "e1", "down"]]);
   assert.deepEqual(calls.createPlaylist, [["New List"]]);
-  assert.deepEqual(calls.updatePlaylist, [["p1", { name: "Renamed" }]]);
-  assert.deepEqual(calls.deletePlaylist, [["p1"]]);
+  assert.deepEqual(calls.updatePlaylist, [["p3", { name: "Renamed" }]]);
+  assert.deepEqual(calls.deletePlaylist, [["p3"]]);
   assert.deepEqual(calls.importNativePlaylist, [["native-1"]]);
 });

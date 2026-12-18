@@ -173,7 +173,7 @@ export class SessionTransport {
     if (requestKey && this._pendingRequests.has(requestKey)) {
       const pending = this._pendingRequests.get(requestKey);
       if (data.type === "command" || data.type === "requestPortrait") return; // request itself, not a response
-      if (pending.expectSenderId && senderId && senderId !== pending.expectSenderId) return;
+      if (pending.expectSenderId && senderId !== pending.expectSenderId) return;
       const { resolve, reject, timeout } = pending;
       clearTimeout(timeout);
       this._pendingRequests.delete(requestKey);

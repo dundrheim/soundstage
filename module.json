@@ -2,7 +2,7 @@
   "id": "soundstage",
   "title": "Soundstage — Soundboard, Ambience & Music",
   "description": "Soundboard, ambience layering, and music management for Foundry VTT v14. GM prepares a per-world library and directs effects, layered environments, and music from a floating console.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "authors": [
     {
       "name": "Pam"

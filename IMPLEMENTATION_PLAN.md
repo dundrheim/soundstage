@@ -1,5 +1,9 @@
 # Soundstage · plano de implementação para revisão
 
+## Complemento solicitado após RF10 · Ambience e Music
+
+Reutilizar ConsoleUI, ImportManager e a coleção para aceitar arquivos locais e referências nas abas e painéis. Manter Q-02 e as políticas existentes de autoridade, fontes e falhas (Q-07/08/12). Simplificar os dois parciais, estilos e traduções, preservando o mixer e os comandos. Validar destinos, permissões, falhas parciais e reordenação em testes Node e conferir a operação no echoes-test.
+
 ## RF10 · [0.6](RULESPEC-0.6.md) · plano incremental
 
 - A · Conferir RF05–09, D-SFX e conflitos com U1–U4/D1–D3. Registrar o delta, preservando a base e as evidências.

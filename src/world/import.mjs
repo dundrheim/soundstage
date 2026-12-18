@@ -13,6 +13,64 @@ export class ImportManager {
     this.worldStore = worldStore;
     this._pendingImports = new Map();
   }
+  // Keep the live catalog untouched until every logical edit has succeeded.
+  async batch(edit) {
+    if (!game.user?.isGM) throw new Error("Permission denied");
+    if (this.worldStore.readOnly) throw new Error("Catalog unavailable");
+    if (this._busy) throw new Error("Import in progress");
+    this._busy = true;
+    try {
+      const store = this.worldStore;
+      const draft = structuredClone(store.getCatalog());
+      const revision = draft.revision;
+      const staged = new ImportManager({ rebuildIndexes() {} }, {
+        getCatalog: () => draft,
+        generateId: prefix => store.generateId(prefix),
+        saveCatalog: async () => ({ success: true })
+      });
+      const result = await edit(staged, draft);
+      if (!game.user?.isGM) throw new Error("Permission denied");
+      if (result?.success === false) throw new Error(result.error);
+      if (Array.isArray(result) && !result.some(r => r.status === "registered")) return result;
+      const saved = await store.saveCatalog(draft, revision);
+      if (!saved.success) throw new Error(saved.error);
+      this.library.rebuildIndexes();
+      return result;
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  async editTracks(source, ids, action, target, name) {
+    return this.batch(async (manager, catalog) => {
+      const list = catalog.playlists[source];
+      const selected = new Set(ids);
+      const order = list?.entryOrder.filter(id => selected.has(id));
+      if (!order?.length || order.length !== selected.size || !["copy","move","remove"].includes(action))
+        throw new Error("Invalid selection");
+      if (action !== "remove") {
+        if (!target && name) {
+          const created = await manager.createPlaylist(name);
+          if (!created.success) return created;
+          target = created.playlistId;
+        }
+        const dest = catalog.playlists[target];
+        if (!dest || (source === target && action === "move")) throw new Error("Invalid playlist");
+        for (const id of order) {
+          const entry = catalog.playlistEntries[id];
+          if (!entry) throw new Error("Entry not found");
+          if (action === "copy") {
+            const copy = await manager.addPlaylistEntry(target, entry.assetId, { label: entry.label });
+            if (!copy.success) return copy;
+          } else dest.entryOrder.push(id);
+        }
+      }
+      if (action !== "copy") list.entryOrder = list.entryOrder.filter(id => !selected.has(id));
+      if (action === "remove") for (const id of order) delete catalog.playlistEntries[id];
+      return { success: true, target };
+    });
+  }
+
 
   /**
    * Upload files to the world data source and register them in the catalog.
@@ -42,6 +100,7 @@ export class ImportManager {
     const tags = Array.isArray(options.tags) ? this._sanitizeTags(options.tags) : [];
 
     for (const file of files) {
+      options.progress?.();
       const rawRelative = typeof file?.relativePath === "string"
         ? file.relativePath
         : (typeof file?.webkitRelativePath === "string" ? file.webkitRelativePath : "");
@@ -52,6 +111,8 @@ export class ImportManager {
 
       try {
         const directorySegments = segments.slice(0, -1);
+        if (segments.some(segment => segment === "." || segment === "..") || fileName !== file.name)
+          throw new Error("Invalid file path");
         let folderId = targetFolderId;
         let uploadPath = uploadRoot;
 
@@ -175,11 +236,30 @@ export class ImportManager {
   }
 
 
+  // Called on the staged manager. Keep the picker path intact and never upload a copy.
+  registerPath(path, { folderId, categories }) {
+    if (!game.user?.isGM) throw new Error("Permission denied");
+    const parsed = new URL(path, "https://foundry.invalid/");
+    if (!["https:", "http:"].includes(parsed.protocol) || parsed.username || parsed.password ||
+        parsed.search || parsed.hash || !Object.hasOwn(CONST.AUDIO_FILE_EXTENSIONS,
+          parsed.pathname.split(".").pop().toLowerCase())) throw new Error("Invalid audio path");
+    const catalog = this.worldStore.getCatalog();
+    if (folderId && !catalog.folders[folderId]) throw new Error("Folder not found");
+    const existing = Object.values(catalog.assets).find(asset => asset.locator === path);
+    const name = decodeURIComponent(parsed.pathname.split("/").pop());
+    const id = existing?.id ?? this.worldStore.generateId("asset");
+    if (!existing) catalog.assets[id] = {
+      id, name: name.replace(/\.[^.]+$/, ""), folderId, categories, tags: [],
+      locator: path, origin: "native", ownership: "native", duration: null, metadata: {}
+    };
+    return { itemId: name, status: "registered", assetId: id, existing: Boolean(existing) };
+  }
+
   async importUrl(url, options = {}) {
     if (!game.user?.isGM) return { itemId: url, status: "failed", error: "Permission denied" };
     try {
       const parsed = new URL(url);
-      if (!["http:", "https:"].includes(parsed.protocol)) {
+      if (parsed.username || parsed.password || !["http:", "https:"].includes(parsed.protocol)) {
         return { itemId: url, status: "failed", error: "Invalid protocol" };
       }
 
@@ -348,9 +428,9 @@ export class ImportManager {
     if (groupId && !board.groups[groupId]) return { success: false, error: "Group not found" };
 
     const existingButtonId = board.buttonIds.find(
-      (id) => catalog.sfxButtons[id]?.assetId === assetId
+      (id) => catalog.sfxButtons[id]?.assetId === assetId && (!groupId || catalog.sfxButtons[id].groupId === groupId)
     );
-    if (existingButtonId) {
+    if (existingButtonId && !options.duplicate) {
       catalog.soundboards[boardId] = board;
       return { success: true, boardId, buttonId: existingButtonId, existing: true };
     }
@@ -432,6 +512,10 @@ export class ImportManager {
     if (!button) return { success: false, error: "Button not found" };
 
     const next = { ...button };
+    if (patch.gain !== undefined) {
+      if (!Number.isFinite(patch.gain) || patch.gain < 0 || patch.gain > 1) return { success:false, error:"Invalid gain" };
+      next.gain = patch.gain;
+    }
     if (patch.label !== undefined) {
       const label = String(patch.label ?? "").trim();
       if (!label || label.length > 80) return { success: false, error: "Invalid label" };
@@ -776,6 +860,7 @@ export class ImportManager {
     const normalized = this._normalizeBoard(board);
     if (!normalized.groups[groupId]) return { success: false, error: "Group not found" };
     delete normalized.groups[groupId];
+    if (Array.isArray(normalized.groupOrder)) normalized.groupOrder = normalized.groupOrder.filter(id => id !== groupId);
     for (const button of Object.values(catalog.sfxButtons ?? {})) {
       if (button.groupId === groupId) button.groupId = null;
     }
@@ -856,7 +941,7 @@ export class ImportManager {
     const asset = catalog.assets?.[assetId];
     if (!asset) return { success: false, error: "Asset not found" };
     const existing = Object.values(catalog.ambientLayers ?? {}).find((layer) => layer.assetId === assetId);
-    if (existing) {
+    if (existing && !options.duplicate) {
       return { success: true, layerId: existing.id, layer: existing, existing: true };
     }
     const layerId = this.worldStore.generateId("layer");
@@ -883,6 +968,19 @@ export class ImportManager {
       const name = String(patch.name ?? "").trim();
       if (!name || name.length > 80) return { success: false, error: "Invalid name" };
       next.name = name;
+    }
+    if (patch.icon !== undefined) {
+      if (!/^fa-[a-z0-9-]+$/i.test(patch.icon)) return {success:false,error:"Invalid icon"};
+      next.icon = patch.icon;
+      next.image = null;
+    }
+    if (patch.color !== undefined) {
+      if (!/^#[0-9a-f]{6}$/i.test(patch.color)) return {success:false,error:"Invalid color"};
+      next.color = patch.color;
+    }
+    if (patch.image !== undefined) {
+      if (!this._isValidImageReference(patch.image)) return {success:false,error:"Invalid image"};
+      next.image = patch.image;
     }
     catalog.ambientLayers[layerId] = next;
     await this._saveCatalog();

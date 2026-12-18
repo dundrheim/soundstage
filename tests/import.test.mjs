@@ -652,3 +652,161 @@ test("direct player imports fail before touching files, URLs or the catalog", as
   assert.equal(uploaded.length + createdDirs.length, 0);
   assert.deepEqual(store.getCatalog(), before);
 });
+
+test("channel batches create lists only on success, sort folders and edit references atomically", async t => {
+  const { importer, store, library, uploaded } = await setup();
+  const prev = globalThis.CONST;
+  globalThis.CONST = { AUDIO_FILE_EXTENSIONS: { ogg: "audio/ogg" } };
+  t.after(() => { globalThis.CONST = prev; });
+  const { ConsoleUI } = await import("../src/ui/console.mjs");
+  const app = new ConsoleUI({ importManager: importer, worldStore: store, library, sessionCoordinator: {} });
+  await app._channelImport([{name:"notes.txt"}], "music");
+  assert.equal(store.getRevision(), 0);
+  const files = ["10","2"].map(n => ({name:n+".ogg", webkitRelativePath:"Battle/Boss/"+n+".ogg",size:12,type:"audio/ogg"}));
+  await app._channelImport(files, "music");
+  assert.equal(store.getRevision(), 1);
+  const source = app._editPlaylist;
+  assert.equal(library.getPlaylist(source).name,"Battle");
+  assert.deepEqual(library.getPlaylistEntries(source).map(e => e.label),["2","10"]);
+  await app._channelImport([{name:"solo.ogg",size:12,type:"audio/ogg"}],"music");
+  const target = app._editPlaylist;
+  assert.equal(library.getPlaylist(target).name,"Músicas avulsas");
+  const ids = library.getPlaylist(source).entryOrder;
+  await importer.editTracks(source,ids,"copy",target);
+  assert.equal(store.getRevision(),3);
+  assert.equal(library.getPlaylist(target).entryOrder.length,3);
+  await importer.editTracks(source,ids,"move",target);
+  assert.equal(library.getPlaylist(source).entryOrder.length,0);
+  await importer.editTracks(target,ids,"remove");
+  assert.equal(library.getPlaylist(target).entryOrder.length,3);
+  assert.equal(uploaded.length,3);
+  const before = structuredClone(store.getCatalog());
+  store.saveCatalog = async () => ({success:false,error:"conflict"});
+  await assert.rejects(importer.editTracks(target,library.getPlaylist(target).entryOrder,"remove"),/conflict/);
+  assert.deepEqual(store.getCatalog(),before);
+});
+
+test("100 files save once, folder conflicts reuse uploads, and channels share resources", async t => {
+  const { importer, store, library, uploaded } = await setup();
+  const previous = globalThis.CONST;
+  const apps = foundry.applications.api;
+  const dialog = apps.DialogV2;
+  const utils = foundry.utils;
+  t.after(() => {
+    globalThis.CONST = previous;
+    apps.DialogV2 = dialog;
+    foundry.utils = utils;
+  });
+  globalThis.CONST = { AUDIO_FILE_EXTENSIONS: { ogg: "audio/ogg" } };
+  foundry.utils = { escapeHTML: s => s };
+  const { ConsoleUI } = await import("../src/ui/console.mjs");
+  const app = new ConsoleUI({ importManager: importer, worldStore: store, library, sessionCoordinator: {} });
+  const files = Array.from({length:100}, (_,i) => ({name:i+".ogg",relativePath:"Battle/"+i+".ogg",type:"audio/ogg",size:10}));
+  await app._channelImport(files,"music");
+  assert.equal(store.getRevision(),1);
+  const id = app._editPlaylist;
+  apps.DialogV2 = { wait: async () => "CompleteList" };
+  await app._channelImport(files,"music",id);
+  assert.equal(library.getPlaylist(id).entryOrder.length,100);
+  apps.DialogV2.wait = async () => "CreateAnother";
+  await app._channelImport(files,"music",id);
+  assert.equal(library.getPlaylist(app._editPlaylist).name,"Battle (2)");
+  await app._channelImport(files.slice(0,1),"sfx");
+  await app._channelImport(files.slice(0,1),"ambience");
+  const catalog = store.getCatalog();
+  assert.equal(Object.keys(catalog.sfxButtons).length,1);
+  assert.equal(Object.keys(catalog.ambientLayers).length,1);
+  assert.equal(uploaded.length,100);
+});
+
+test("Library imports survive reload as playable items in each destination", async t => {
+  const { importer, store, library, uploaded } = await setup();
+  const previous = globalThis.CONST;
+  globalThis.CONST = { AUDIO_FILE_EXTENSIONS: { ogg: "audio/ogg" } };
+  t.after(() => { globalThis.CONST = previous; });
+  const { ConsoleUI } = await import("../src/ui/console.mjs");
+  const app = new ConsoleUI({ importManager: importer, worldStore: store, library });
+  for (const channel of ["sfx", "ambience", "music"]) {
+    app._importChannel = channel;
+    await app._onImportFiles(null, { files: [{ name: channel + ".ogg" }] });
+  }
+  app._libraryOpen = true;
+  await app._onTabChange(null, "sfx");
+  assert.equal(app._libraryOpen, false);
+  const restored = new WorldStore();
+  await restored.loadCatalog();
+  const index = new Library(restored);
+  index.rebuildIndexes();
+  const reopened = new ConsoleUI({ worldStore: restored, library: index });
+  const context = await reopened._prepareContext({});
+  assert.deepEqual([context.sfxButtons.length, context.ambientLayers.length, context.musicEntries.length], [1,1,1]);
+  for (const channel of ["music", "ambience"]) {
+    await app._channelImport([], channel, app._editPlaylist, null, null, null, "sounds/test.ogg");
+  }
+  assert.equal(uploaded.length, 3);
+  assert.equal(library.getAssets().length, 4);
+  const before = structuredClone(store.getCatalog());
+  game.settings.set = async () => { throw new Error("Rejected"); };
+  await app._onImportFiles(null, { files: [{ name: "orphan.ogg" }] });
+  assert.deepEqual(store.getCatalog(), before);
+  assert.equal(app._importResults.at(-1).status, "failed");
+});
+
+test("unknown catalog versions cannot be overwritten by an empty fallback", async () => {
+  const { settingsStore } = installFakeFoundry();
+  const incompatible = { schemaVersion: 99, assets: { a: {} } };
+  settingsStore.set("soundstage.catalog", incompatible);
+  const store = new WorldStore();
+  await store.loadCatalog();
+  assert.equal((await store.saveCatalog(store.getCatalog(), 0)).success, false);
+  assert.deepEqual(settingsStore.get("soundstage.catalog"), incompatible);
+});
+
+test("SFX folders, cross-group moves and copies preserve audio and per-button gain", async t => {
+  const { importer, store, library, uploaded } = await setup();
+  const previous = globalThis.CONST;
+  globalThis.CONST = { AUDIO_FILE_EXTENSIONS: { ogg: "audio/ogg" } };
+  t.after(() => { globalThis.CONST = previous; });
+  const { ConsoleUI } = await import("../src/ui/console.mjs");
+  const app = new ConsoleUI({ importManager: importer, worldStore: store, library, sessionCoordinator: {} });
+  const file = { name:"rain.ogg", webkitRelativePath:"Weather/rain.ogg", size:12, type:"audio/ogg" };
+  await app._channelImport([file], "sfx");
+  const [group] = library.getGroupsForBoard("default");
+  const [effect] = library.getButtonsForBoard("default");
+  assert.equal(group.name, "Weather");
+  assert.equal(effect.groupId, group.id);
+  assert.equal((await importer.updateButton(effect.id,{gain:2})).success,false);
+  await importer.updateButton(effect.id,{gain:0});
+  await app._duplicateEffect(effect.id);
+  const [,copy] = library.getButtonsForBoard("default");
+  assert.equal(copy.gain,0);
+  assert.equal(copy.assetId,effect.assetId);
+  assert.equal(uploaded.length,1);
+  await app._reorderDroppedButton(copy.id,effect.id,false,null);
+  const reloaded = new WorldStore();
+  await reloaded.loadCatalog();
+  const buttons = new Library(reloaded).getButtonsForBoard("default");
+  assert.deepEqual(buttons.map(b=>[b.id,b.groupId]),[[copy.id,null],[effect.id,group.id]]);
+});
+
+test("Ambient folder imports prepare an inactive mix, duplicate references reuse audio", async t => {
+  const { importer, store, library, uploaded } = await setup();
+  const previous = globalThis.CONST;
+  globalThis.CONST = { AUDIO_FILE_EXTENSIONS: { ogg: "audio/ogg" } };
+  t.after(() => { globalThis.CONST = previous; });
+  const { ConsoleUI } = await import("../src/ui/console.mjs");
+  const app = new ConsoleUI({worldStore:store,library,importManager:importer});
+  app.element = {ownerDocument:{defaultView:{confirm:()=>true}}};
+  const files = ["Rain","Wind"].map(name=>({name:name+".ogg",webkitRelativePath:"Storm/"+name+".ogg",size:12,type:"audio/ogg"}));
+  await app._channelImport(files,"ambience");
+  const [mix] = library.getAllMixes();
+  assert.equal(mix.name,"Storm");
+  assert.deepEqual(Object.values(mix.links).map(l=>l.active),[false,false]);
+  const [rain] = library.getAllLayers();
+  const copy = await importer.createAmbientLayer(rain.assetId,{duplicate:true});
+  assert.notEqual(copy.layerId,rain.id);
+  assert.equal(copy.layer.assetId,rain.assetId);
+  assert.equal(uploaded.length,2);
+  assert.equal((await importer.updateAmbientLayer(copy.layerId,{image:"javascript:bad"})).success,false);
+  assert.equal((await importer.updateAmbientLayer(copy.layerId,{color:"red;display:none"})).success,false);
+});

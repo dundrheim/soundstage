@@ -57,7 +57,7 @@ function baseContext() {
     ],
     boardId: "default",
     libraryAssets: [{ id: "a1", name: "Rain", category: "sfx", tags: [] }],
-    sfxButtons: [{ id: "b1", label: "Rain", playing: true, instances: 1 }],
+    sfxSections: [{id:"",expanded:true,items:[{ id: "b1", label: "Rain", playing: true, instances: 1 }]}],
     searchQuery: "",
     libraryOpen: true,
     userIsGM: true
@@ -110,11 +110,11 @@ test("console.hbs renders SFX inspector, personalization, favorites and filters 
     assetFavoritesOnly: false,
     hasAnyButtons: true,
     libraryAssets: [{ id: "a1", name: "Rain", category: "sfx", tags: ["combat"], tagsText: "combat", favorite: true, referenceCount: 1 }],
-    sfxButtons: [{
+    sfxSections: [{id:"g1",expanded:true,items:[{
       id: "b1", label: "Dramatic Hit", glyph: "fa-burst", image: "worlds/w/soundstage/hit.png",
       color: "#12ab34", accent: "#12ab34", favorite: true, playing: true, instances: 2,
       multiple: true, selected: true, canMoveUp: true, canMoveDown: false
-    }]
+    }]}]
   };
   const html = renderConsole(context);
 
@@ -133,10 +133,10 @@ test("console.hbs renders SFX inspector, personalization, favorites and filters 
   assert.ok(html.includes("data-action=\"groupCreate\""));
   assert.ok(html.includes("data-action=\"groupRename\""));
   assert.ok(html.includes("data-action=\"groupDelete\""));
-  assert.ok(html.includes("data-ss-group-rename-input"));
+  assert.ok(html.includes("data-ss-inspector-gain"));
   assert.ok(html.includes("data-ss-inspector-image-upload"));
   assert.ok(html.includes("data-ss-button-search"));
-  assert.ok(html.includes("data-ss-group-filter"));
+  assert.doesNotMatch(html, /data-ss-group-filter|ss-sfx-edit-btn/);
   assert.ok(html.includes("draggable=\"true\""));
   assert.ok(html.includes("--ss-btn-color: #12ab34"));
   assert.ok(html.includes("class=\"ss-sfx-image\""));
@@ -154,7 +154,7 @@ test("console.hbs keeps structural edit affordances hidden for unauthorized user
   assert.equal(html.includes("data-action=\"sfxSave\""), false);
   assert.equal(html.includes("draggable=\"true\""), false);
   assert.equal(html.includes("data-action=\"sfxDelete\""), false);
-  assert.doesNotMatch(html, /data-sfx-menu/);
+  assert.doesNotMatch(html, /sfxDuplicate|groupDelete|groupRename|data-fx-files/);
   assert.equal(html.includes("data-action=\"assetDelete\""), false);
 });
 
@@ -170,7 +170,6 @@ test("console.hbs renders ambience controls and protects structural mix editing 
     selectedAmbientMix: { id: "m1", name: "Storm" },
     ambientTransitionSeconds: "1.2",
     ambientTransitionPercent: 12,
-    ambientActiveLabel: "1 active",
     ambientStatusText: "1 active",
     ambientLayers: [
       {
@@ -186,15 +185,19 @@ test("console.hbs renders ambience controls and protects structural mix editing 
   const html = renderConsole(context);
   assert.ok(html.includes('data-tab-panel="ambience"'));
   assert.ok(html.includes('data-action="ambienceMixChange"'));
+  assert.ok(html.includes('data-action="ambienceAll"'));
+  assert.ok(html.includes('data-action="ambienceStop"'));
+  assert.ok(html.includes('data-amb-drop'));
   assert.ok(html.includes("data-ss-amb-transition"));
   assert.ok(html.includes('data-action="ambienceGain"'));
   assert.ok(html.includes('data-action="ambienceToggle"'));
   assert.ok(html.includes('data-action="ambiencePreview"'));
+  assert.ok(html.includes('popovertarget="ss-layer-'));
   assert.ok(html.includes('data-action="ambienceMixCreate"'));
   assert.ok(html.includes('data-action="ambienceMixRename"'));
   assert.ok(html.includes('data-action="ambienceMixSave"'));
   assert.ok(html.includes('data-action="ambienceMixDelete"'));
-  assert.ok(html.includes('data-action="ambienceLinkAdd"'));
+  assert.ok(html.includes('data-action="ambienceEdit"'));
   assert.ok(html.includes('data-action="ambienceLinkRemove"'));
   assert.ok(html.includes('data-action="ambienceLayerDelete"'));
   assert.ok(html.includes('data-action="ambienceLayerAdd"'));
@@ -218,7 +221,7 @@ test("console.hbs renders ambience controls and protects structural mix editing 
 });
 
 test("console.hbs renders empty hints without assets or buttons", { skip: !hasHandlebars }, () => {
-  const context = { ...baseContext(), libraryAssets: [], sfxButtons: [], userIsGM: false };
+  const context = { ...baseContext(), libraryAssets: [], sfxSections: [], userIsGM: false };
   const html = renderConsole(context);
 
   assert.ok(html.includes("SOUNDSTAGE.LibraryEmpty"));
@@ -285,7 +288,14 @@ test("console.hbs renders music controls, tracks, queue and protects structural 
   assert.ok(html.includes('data-action="musicPlaylistRename"'));
   assert.ok(html.includes('data-action="musicPlaylistDelete"'));
   assert.ok(html.includes('data-action="musicImportNative"'));
+  assert.ok(html.includes('data-channel-editor="music"'));
   assert.ok(html.includes("data-ss-music-search"));
+  assert.ok(html.includes('popovertarget="ss-new-list"'));
+  assert.ok(html.includes('popover id="ss-list-options"'));
+  assert.ok(html.includes('popover id="ss-queue"'));
+  assert.ok(html.includes('data-track-rename'));
+  assert.ok(html.includes('data-track-transfer'));
+  assert.ok(html.includes('ss-music-drop'));
   assert.ok(html.includes("data-ss-music-new"));
   assert.ok(html.includes("data-ss-music-name"));
   assert.ok(html.includes("data-ss-music-native"));

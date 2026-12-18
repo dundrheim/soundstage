@@ -21,8 +21,8 @@ const PARTIAL_TEMPLATES = [
 const ASSET_DRAG_MIME = 'application/x-soundstage-asset';
 const TABS = [
   { id: 'sfx', label: 'SOUNDSTAGE.TabSfx', icon: 'fa-solid fa-bolt' },
-  { id: 'ambience', label: 'SOUNDSTAGE.TabAmbience', icon: 'fa-solid fa-water' },
-  { id: 'music', label: 'SOUNDSTAGE.TabMusic', icon: 'fa-solid fa-music' }
+  { id: 'ambience', label: 'SOUNDSTAGE.TabAmbience', drop: 'SOUNDSTAGE.DropAmbience', icon: 'fa-solid fa-water' },
+  { id: 'music', label: 'SOUNDSTAGE.TabMusic', drop: 'SOUNDSTAGE.DropMusic', icon: 'fa-solid fa-music' }
 ];
 
 const MIXER_CHANNELS = [
@@ -46,7 +46,7 @@ const formatTime = (seconds) => {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 };
 
-const GRID_COLUMNS = [2, 3, 4, 5];
+const GRID_COLUMNS = [2, 3, 4, 5, 6, 7, 8, 9];
 const TILE_SIZES = ['sm', 'md', 'lg'];
 const SFX_GLYPHS = [
   'fa-bolt', 'fa-burst', 'fa-volume-high', 'fa-drum',
@@ -87,6 +87,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       previous: function (event) { return this._onPreviousMusic(event); },
       shuffle: function (event) { return this._onShuffleMusic(event); },
       repeat: function (event) { return this._onRepeatMusic(event); },
+      sfxDuplicate: function (event, target) { return this._duplicateEffect(target.dataset.buttonId); },
       sfxTrigger: function (event, target) { return this._onSfxTrigger(event, target.dataset.buttonId); },
       sfxStop: function (event, target) { return this._onSfxStop(event, target.dataset.buttonId); },
       sfxAdd: function (event, target) { return this._onSfxAdd(event, target.dataset.assetId); },
@@ -104,11 +105,16 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       assetFavoritesFilter: function (event) { return this._onAssetFavoritesFilter(event); },
       assetDelete: function (event, target) { return this._onAssetDelete(event, target.dataset.assetId); },
       libraryToggle: function (event) { return this._onLibraryToggle(event); },
+      ambienceEdit: function(event,target) { return this._onAmbienceEdit(target.dataset); },
+      ambienceAll: function() { return this._editAmbience('play'); },
+      ambienceStop: function() { return this._editAmbience('stop'); },
+      ambienceMixDuplicate: function() { return this._onAmbienceMixCreate('duplicate'); },
       ambienceToggle: function (event, target) { return this._onAmbienceToggle(event, target.dataset.layerId, target.dataset.active); },
       ambiencePreview: function (event, target) { return this._onAmbiencePreview(event, target.dataset.layerId); },
       ambienceLayerAdd: function (event, target) { return this._onAmbienceLayerAdd(event, target.dataset.assetId); },
       ambienceLayerDelete: function (event, target) { return this._onAmbienceLayerDelete(event, target.dataset.layerId); },
-      ambienceMixCreate: function (event) { return this._onAmbienceMixCreate(event); },
+      ambienceMixSaveAs: function() { return this._onAmbienceMixCreate('snapshot'); },
+      ambienceMixCreate: function (event) { return this._onAmbienceMixCreate(); },
       ambienceMixRename: function (event) { return this._onAmbienceMixRename(event); },
       ambienceMixDelete: function (event) { return this._onAmbienceMixDelete(event); },
       ambienceMixSave: function (event) { return this._onAmbienceMixSave(event); },
@@ -148,19 +154,19 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     this._assetCategoryFilter = '';
     this._importResults = [];
     this._draggingAssetId = null;
+    this._channelEditors = {};
     this._activeTab = 'sfx';
     this._libraryOpen = false;
     this._searchQuery = '';
-    this._gridColumns = 4;
+    this._gridColumns = 6;
+    this._collapsedGroups = new Set();
+    this._failedEffects = new Set();
     this._tileSize = 'md';
     this._selectedButtonId = null;
     this._buttonSearch = '';
-    this._buttonGroupFilter = '';
     this._buttonFavoritesOnly = false;
     this._assetFavoritesOnly = false;
     this._assetTagFilter = '';
-    this._draggingButtonId = null;
-    this._dropTarget = null;
     this._unsubscribe = null;
     this._mixerChannelStates = new Map();
     this._mixerDragChannel = null;
@@ -174,13 +180,6 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     this._renderDeferred = false;
     this._renderLoop = null;
     this._pendingRenderOptions = null;
-  }
-
-  /** True while the user is typing a mix name in the Ambience edit bar. */
-  _isEditingAmbienceInput() {
-    const active = this.element?.ownerDocument?.activeElement;
-    return Boolean(active && typeof active.matches === 'function'
-      && active.matches('[data-ss-amb-new-mix], [data-ss-amb-mix-name]'));
   }
 
   /** True while the user is typing in a Music edit/search input. */
@@ -198,11 +197,11 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   _isEditingTextInput() {
-    return this._isEditingAmbienceInput() || this._isEditingMusicInput() || this._isEditingCollectionInput();
+    return this._isEditingMusicInput() || this._isEditingCollectionInput();
   }
 
   render(options = {}) {
-    const editing = this._isEditingTextInput();
+    const editing = this._isEditingTextInput() || (this._selectedButtonId && this.element?.querySelector?.('[data-inspector]:popover-open'));
     if ((this._mixerDragChannel !== null || this._layerDragId !== null || editing) && !options?.force) {
       this._renderDeferred = true;
       return Promise.resolve(this);
@@ -244,6 +243,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     }
 
     if (layout) {
+      if (typeof layout.musicPlaylistId === 'string') this._editPlaylist = layout.musicPlaylistId;
       if (TABS.some(t => t.id === layout.activeTab)) this._activeTab = layout.activeTab;
       if (Number.isFinite(layout.consoleX)) this.options.position.left = layout.consoleX;
       if (Number.isFinite(layout.consoleY)) this.options.position.top = layout.consoleY;
@@ -257,6 +257,8 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       (payload) => this._onPortraitUpdate(payload)
     );
 
+    // The window may already be open while the ready hook loads the catalog.
+    if (this.rendered || this._renderLoop) this.render();
     console.log('Soundstage | ConsoleUI initialized');
   }
 
@@ -392,6 +394,8 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   _syncAmbienceDom(layerState) {
     if (!this.element || !layerState || typeof layerState !== 'object') return;
     if (!this.element.querySelectorAll) return;
+    const dirty = this.element.querySelector?.('[data-amb-dirty]');
+    if (dirty) dirty.hidden = !this._ambientDirty(layerState);
     this.element.querySelectorAll('[data-action="ambienceGain"][data-layer-id]').forEach((input) => {
       const layerId = input.dataset.layerId;
       if (this._layerDragId === layerId) return;
@@ -416,6 +420,10 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   _activeMusicPlaylistId() {
+    return this._editPlaylist || this._playingPlaylistId();
+  }
+
+  _playingPlaylistId() {
     return this._currentSession()?.transportState?.playlistId
       ?? this.soundstage.musicManager?.getState?.().playlistId
       ?? null;
@@ -466,6 +474,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     const update = {
       ...layout,
       activeTab: this._activeTab,
+      musicPlaylistId: this._editPlaylist ?? null,
       gridColumns: this._gridColumns,
       tileSize: this._tileSize
     };
@@ -582,7 +591,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         id: asset.id,
         name: asset.name,
         category: asset.categories?.[0] ?? "",
-        categoryText: (asset.categories ?? []).join(', '),
+        categoryText: (library.getChannels?.(asset) ?? asset.categories ?? []).join(', '),
         categories: asset.categories ?? [],
         folderId: asset.folderId ?? "",
         folderName: folder?.name ?? "",
@@ -655,26 +664,10 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
 
     const board = library?.getSoundboard?.(boardId) ?? null;
     const boardOrder = Array.isArray(board?.buttonIds) ? board.buttonIds : [];
-    const buttonGroups = (library?.getGroupsForBoard?.(boardId) ?? []).map((group) => ({
-      id: group.id,
-      name: group.name,
-      selected: group.id === this._buttonGroupFilter
-    }));
-    const buttonGroupOptions = [
-      { id: '', name: this._localize('SOUNDSTAGE.AllGroups'), selected: !this._buttonGroupFilter },
-      { id: '__none__', name: this._localize('SOUNDSTAGE.NoGroup'), selected: this._buttonGroupFilter === '__none__' },
-      ...buttonGroups.map((group) => ({ id: group.id, name: group.name, selected: group.id === this._buttonGroupFilter }))
-    ];
+    const buttonGroups = library?.getGroupsForBoard?.(boardId) ?? [];
     const allButtons = library?.getButtonsForBoard?.(boardId) ?? [];
     const buttonSearch = this._buttonSearch.trim().toLowerCase();
     const filteredButtons = allButtons.filter((button) => {
-      if (this._buttonGroupFilter) {
-        if (this._buttonGroupFilter === '__none__') {
-          if (button.groupId) return false;
-        } else if (button.groupId !== this._buttonGroupFilter) {
-          return false;
-        }
-      }
       if (this._buttonFavoritesOnly && !buttonFavorites.has(button.id)) return false;
       if (buttonSearch) {
         const asset = library?.getAsset?.(button.assetId);
@@ -696,6 +689,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         assetId: button.assetId,
         assetName: asset?.name ?? '',
         tagsText: (asset?.tags ?? []).join(', '),
+        unavailable: !asset?.locator || this._failedEffects.has(button.id),
         glyph: presentation.icon || glyphFor(button.id),
         icon: presentation.icon ?? '',
         image: presentation.image ?? '',
@@ -714,6 +708,13 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       };
     });
 
+    const sections = new Map(buttonGroups.map(g => [g.id, { ...g, items: [] }]));
+    const free = { id:'', name:this._localize('SOUNDSTAGE.NoGroup'), items:[] };
+    for (const button of sfxButtons) (sections.get(button.groupId) ?? free).items.push(button);
+    if (free.items.length) sections.set('', free);
+    const filtering = buttonSearch || this._buttonFavoritesOnly;
+    const sfxSections = [...sections.values()].filter(g => !filtering || g.items.length);
+    for (const g of sfxSections) g.expanded = !!filtering || !this._collapsedGroups.has(g.id);
     const selectedRaw = this._selectedButtonId ? (library?.getButton?.(this._selectedButtonId) ?? null) : null;
     if (this._selectedButtonId && !selectedRaw) this._selectedButtonId = null;
     const selectedButtonAsset = selectedRaw ? library?.getAsset?.(selectedRaw.assetId) : null;
@@ -724,6 +725,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     const selectedButton = selectedRaw ? {
       id: selectedRaw.id,
       label: selectedRaw.label,
+      gain: selectedRaw.gain ?? 1,
       assetId: selectedRaw.assetId,
       assetName: selectedButtonAsset?.name ?? '',
       icon: selectedPresentation.icon ?? '',
@@ -772,9 +774,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     const ambientTransitionMs = Math.max(0, Math.min(10000, Number(ambientLayerState.transitionMs ?? 1000) || 0));
     const ambientTransitionSeconds = (ambientTransitionMs / 1000).toFixed(1);
     const ambientTransitionPercent = Math.round(ambientTransitionMs / 100);
-    const ambientLayers = Object.values(catalog.ambientLayers ?? {})
-      .slice()
-      .sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? '')))
+    const ambientLayers = this._ambientIds(ambientLayerState).map(id => catalog.ambientLayers[id])
       .map((layer) => {
         const link = selectedAmbientMix?.links?.[layer.id] ?? null;
         const entry = ambientLayerState[layer.id];
@@ -794,7 +794,10 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         return {
           id: layer.id,
           name: layer.name ?? layer.id,
-          assetName: asset?.name ?? '',
+          icon: layer.icon || 'fa-water',
+          image: layer.image,
+          color: /^#[0-9a-f]{6}$/i.test(layer.color) ? layer.color : '#39d6be',
+          assetName: asset?.name === layer.name ? '' : asset?.name,
           active,
           gain,
           percent: Math.round(gain * 100),
@@ -802,8 +805,8 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
           loading: state === 'loading',
           transitioning: state === 'transitioning',
           playing: state === 'playing',
-          error: state === 'error',
-          errorMessage: ambientEngineStates[layer.id]?.error ?? '',
+          error: state === 'error' || !asset?.locator,
+          errorMessage: ambientEngineStates[layer.id]?.error ?? this._localize('SOUNDSTAGE.AudioMissing'),
           previewing: ambientManager?.isPreviewing?.(layer.id) ?? false,
           inMix,
           mixActive: Boolean(link?.active)
@@ -812,11 +815,8 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     const ambientActiveCount = ambientLayers.filter((layer) => (
       layer.active || layer.loading || layer.transitioning || layer.playing
     )).length;
-    const ambientActiveLabel = ambientActiveCount
-      ? this._format('SOUNDSTAGE.AmbientActiveCount', { count: ambientActiveCount })
-      : '';
     const ambientStatusText = ambientActiveCount
-      ? ambientActiveLabel
+      ? this._format('SOUNDSTAGE.AmbientActiveCount', { count: ambientActiveCount })
       : this._localize('SOUNDSTAGE.AmbientIdle');
 
     // Music channel projection: catalog playlists/entries + session transport + local manager state.
@@ -825,7 +825,12 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       : {};
     const localMusicState = this.soundstage.musicManager?.getState?.() ?? {};
     const musicTransport = { ...localMusicState, ...transportRaw };
-    const musicPlaylistId = musicTransport.playlistId ?? null;
+    if (this._editPlaylist && !catalog.playlists?.[this._editPlaylist]) this._editPlaylist = null;
+    if (!this._editPlaylist && !musicTransport.playlistId) {
+      const lists = Object.values(catalog.playlists ?? {});
+      if (lists.length === 1) this._editPlaylist = lists[0].id;
+    }
+    const musicPlaylistId = this._editPlaylist || musicTransport.playlistId || null;
     const musicPlaylistCatalog = Object.values(catalog.playlists ?? {});
     const musicPlaylists = musicPlaylistCatalog
       .slice()
@@ -857,16 +862,17 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         playlistId: musicPlaylistId,
         assetId: entry.assetId,
         label,
-        assetName,
+        assetName: assetName === label ? '' : assetName,
+        unavailable: !asset?.locator || entry.id === this._failedTrack,
         durationText: Number.isFinite(duration) && duration > 0 ? formatTime(duration) : '--:--',
         current: entry.id === (musicTransport.entryId ?? null),
-        index,
+        index: index + 1,
         canMoveUp: index > 0,
         canMoveDown: index >= 0 && index < rawMusicEntries.length - 1,
-        hidden: Boolean(musicSearchTerm && !haystack.includes(musicSearchTerm))
+        haystack,
+        hidden: !haystack.includes(musicSearchTerm)
       };
     });
-    const visibleMusicEntries = musicEntryRows.filter((entry) => !entry.hidden);
     const currentMusicEntry = musicEntryRows.find((entry) => entry.current) ?? null;
     const musicQueue = (Array.isArray(musicTransport.explicitQueue) ? musicTransport.explicitQueue : [])
       .map((item, index) => {
@@ -874,14 +880,15 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
           ?? catalog.playlistEntries?.[item.entryId]
           ?? null;
         const asset = library?.getAsset?.(item.assetId ?? entry?.assetId);
+        const label = entry?.label ?? asset?.name ?? item.entryId;
         return {
           occurrenceId: item.occurrenceId ?? `${item.entryId}_${index}`,
           entryId: item.entryId,
-          label: entry?.label ?? asset?.name ?? item.entryId,
-          assetName: asset?.name ?? ''
+          label,
+          assetName: label === asset?.name ? '' : asset?.name
         };
       });
-    const musicDuration = Math.max(0, Number(musicTransport.duration) || 0);
+    const musicDuration = !musicTransport.entryId && musicTransport.state === "stopped" ? 0 : Math.max(0, Number(musicTransport.duration) || 0);
     const rawPosition = Math.max(0, Number(musicTransport.position) || 0);
     const musicPosition = musicDuration > 0 ? Math.min(rawPosition, musicDuration) : rawPosition;
     const musicProgress = musicDuration > 0 ? Math.round((musicPosition / musicDuration) * 100) : 0;
@@ -916,7 +923,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     const statusText = activeVoicesLabel ? `${statusBase} · ${activeVoicesLabel}` : statusBase;
 
     return {
-      tabs: TABS.map((tab) => ({ ...tab, label: this._localize(tab.label), active: tab.id === this._activeTab })),
+      tabs: TABS.map(tab => ({ ...tab, label: this._localize(tab.label), active: tab.id === this._activeTab })),
       activeTab: this._activeTab,
       activeSfx: this._activeTab === 'sfx',
       activeAmbience: this._activeTab === 'ambience',
@@ -928,28 +935,33 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       ambientMixes,
       selectedAmbientMix,
       ambientLayers,
+      ambientDirty: this._ambientDirty(ambientLayerState),
+      availableLayers: selectedAmbientMix ? Object.values(catalog.ambientLayers ?? {}).filter(l=>!ambientLayerState[l.id]) : [],
+      fadeOptions: [...new Set([0,1,3,5,10,ambientTransitionMs/1000])].sort((a,b)=>a-b)
+        .map(seconds=>({seconds,selected:seconds===ambientTransitionMs/1000})),
       ambientTransitionSeconds,
       ambientTransitionPercent,
       ambientTransitionValue: ambientTransitionSeconds,
-      ambientActiveLabel,
       ambientStatusText,
       gmMixer,
       mixerChannels,
       boardId,
       libraryOpen,
-      organizationOpen: this._organizationOpen,
+      importChannels: TABS.map(tab => ({ ...tab, selected: tab.id === (this._importChannel || this._activeTab) })),
+
+      musicEditorOpen: this._channelEditors.music ?? !musicPlaylists.length,
       foldersOpen: this._foldersOpen,
       libraryAssets,
       libraryTagOptions,
       libraryTagsEmpty: libraryTagOptions.length === 0,
       assetFavoritesOnly: this._assetFavoritesOnly,
       assetTagFilter: this._assetTagFilter,
-      sfxButtons,
+      sfxButtons, sfxSections,
+      groupCountLabel: this._localize(buttonGroups.length === 1 ? 'SOUNDSTAGE.Group' : 'SOUNDSTAGE.ManageGroups'),
+      compactHeader: true,
       hasAnyButtons: allButtons.length > 0,
       buttonSearch: this._buttonSearch,
       buttonGroups,
-      buttonGroupOptions,
-      buttonGroupFilter: this._buttonGroupFilter,
       buttonFavoritesOnly: this._buttonFavoritesOnly,
       selectedButton,
       showInspector,
@@ -968,8 +980,11 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       ],
       musicPlaylistId,
       musicPlaylists,
+      manyLists: musicPlaylists.length > 5,
+      importSummary: this._summary,
+      canRetry: !!this._retry?.length,
       selectedMusicPlaylist,
-      musicEntries: visibleMusicEntries,
+      musicEntries: musicEntryRows,
       musicHasPlaylists: musicPlaylists.length > 0,
       musicHasEntries: rawMusicEntries.length > 0,
       musicQueue,
@@ -987,6 +1002,9 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       musicTimeText: formatTime(musicPosition),
       musicDurationText: musicDuration > 0 ? formatTime(musicDuration) : '--:--',
       musicCurrentLabel: currentMusicLabel,
+      playingListName: catalog.playlists?.[musicTransport.playlistId]?.name ?? selectedMusicPlaylist?.name ?? '',
+      repeatOne: musicRepeat === 'one',
+      repeatActive: musicRepeat !== 'none',
       musicPlaylistName: selectedMusicPlaylist?.name ?? '',
       musicNativePlaylists,
       showGridEdit,
@@ -1003,10 +1021,191 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     };
   }
 
+  _bindQuickActions() {
+    const root = this.element;
+    const one = s => root.querySelector(s);
+    const on = (selector, type, handler) => one(selector)?.addEventListener(type, handler);
+    const win = root.ownerDocument?.defaultView;
+    const t = key => this._localize('SOUNDSTAGE.' + key);
+    on('.ss-quick','change', () => { one('.ss-quick').open = false; });
+    on('[data-import-channel]', 'change', event => { this._importChannel = event.target.value; });
+    on('[data-show-channel]', 'click', () => this._onTabChange(null, this._importChannel || this._activeTab));
+    on('[data-return-list]', 'click', () => this._onMusicPlaylistChange(this._playingPlaylistId()));
+    on('[data-retry]', 'click', () => this._channelImport(this._retry, this._retryChannel, this._retryPlaylist, null, null, this._retryFolder, null, this._retryGroup));
+    on('[data-list-search]', 'input', e => {
+      for (const option of root.querySelectorAll('[data-pick-list]'))
+        option.hidden = !option.textContent.toLowerCase().includes(e.target.value.toLowerCase());
+    });
+    for (const option of root.querySelectorAll('[data-pick-list]'))
+      option.addEventListener('click', () => this._onMusicPlaylistChange(option.dataset.pickList));
+    on('.ss-listbar', 'contextmenu', event => {
+      if (!this._canEdit()) return;
+      event.preventDefault();
+      one('#ss-list-options').showPopover();
+    });
+    if (!this._canEdit()) return;
+    on('[data-foundry-audio]', 'click', () => {
+      const channel = this._importChannel || this._activeTab;
+      const list = channel === 'music' ? this._activeMusicPlaylistId() : null;
+      const folder = this._folderFilter;
+      const picker = new foundry.applications.apps.FilePicker.implementation({
+        type: 'audio',
+        callback: path => this._channelImport([], channel, list, null, null, folder, path)
+      });
+      picker.render({ force: true });
+    });
+    for (const add of root.querySelectorAll('[data-quick-url]')) add.addEventListener('click', () => {
+      if (one('.ss-quick')) one('.ss-quick').open = false;
+      const url = win.prompt(t('ImportUrl'))?.trim();
+      if (url) this._channelImport([],this._activeTab,this._activeTab === 'music' ? this._activeMusicPlaylistId() : null,null,url);
+    });
+    for (const input of root.querySelectorAll('[data-quick-file]')) {
+      input.addEventListener('change', () => {
+        const files = Array.from(input.files);
+        input.value = '';
+        if (files.length) this._channelImport(files,this._activeTab,this._activeTab === 'music' ? this._activeMusicPlaylistId() : null);
+      });
+    }
+    on('[data-ss-music-name]', 'keydown', event => {
+      if (event.key === 'Enter') { event.preventDefault(); this._onMusicPlaylistRename(); }
+    });
+    on('[data-ss-music-new]', 'keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); this._onMusicPlaylistCreate(); }
+    });
+    for (const menu of root.querySelectorAll('[data-entry-menu]')) {
+      const row = menu.closest('li');
+      const trigger = row.querySelector('[popovertarget]');
+      menu.addEventListener('click', () => menu.hidePopover());
+      row.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        menu.showPopover();
+      });
+      menu.addEventListener('beforetoggle', e => {
+        if (e.newState !== 'open') return;
+        const rect = trigger.getBoundingClientRect();
+        menu.style.left = Math.max(0, rect.right - 198) + 'px';
+        menu.style.top = Math.max(0, Math.min(rect.bottom, win.innerHeight - 270)) + 'px';
+      });
+      if (row.dataset.layerId) menu.addEventListener('toggle', () => {
+        if (!menu.matches(':popover-open')) return;
+        menu.querySelector('button')?.focus({preventScroll:true});
+        menu.style.top = Math.max(4, Math.min(trigger.getBoundingClientRect().bottom, win.innerHeight - menu.offsetHeight - 5)) + 'px';
+      });
+      menu.querySelector('[data-track-rename]')?.addEventListener('click', async () => {
+        const label = win.prompt(t('Rename'), row.querySelector('.ss-music-entry-label').textContent)?.trim();
+        if (!label) return;
+        try {
+          const result = await this.soundstage.importManager.updatePlaylistEntry(row.dataset.playlistId, row.dataset.entryId, {label});
+          if (!result.success) throw new Error(result.error);
+          this.render();
+        } catch (error) { this._notify('warn','SOUNDSTAGE.SaveFailed',error.message); }
+      });
+      menu.querySelector('[data-track-transfer]')?.addEventListener('click', () => {
+        for (const box of boxes()) box.checked = box.value === row.dataset.entryId;
+        refresh();
+        one('[data-track-target]').focus();
+      });
+      menu.querySelector('[data-duplicate-one]')?.addEventListener('click', async () => {
+        try {
+          const id = row.dataset.playlistId;
+          await this.soundstage.importManager.editTracks(id, [row.dataset.entryId], 'copy', id);
+          this.render();
+        } catch (error) { this._notify('warn','SOUNDSTAGE.SaveFailed',error.message); }
+      });
+    }
+    const bar = one('[data-track-actions]');
+    if (!bar) return;
+    const boxes = () => [...root.querySelectorAll('[data-track-check]')];
+    const selected = () => boxes().filter(b => b.checked).map(b => b.value);
+    const refresh = () => {
+      const n = selected().length;
+      bar.hidden = !n;
+      one('[data-selection-count]').textContent = n;
+    };
+    let anchor;
+    for (const box of boxes()) {
+      const row = box.closest('li');
+      row.addEventListener('click', e => {
+        if (e.target !== box) {
+          if (!(e.ctrlKey || e.metaKey || e.shiftKey) || e.target.closest('button')) return;
+          box.checked = !box.checked;
+        }
+        const visible = boxes().filter(b => !b.closest('li').hidden);
+        if (e.shiftKey && visible.includes(anchor)) {
+          const ends = [visible.indexOf(anchor),visible.indexOf(box)].sort((a,b)=>a-b);
+          for (const b of visible.slice(ends[0],ends[1]+1)) b.checked = true;
+        }
+        anchor = box;
+        refresh();
+      });
+    }
+    on('[data-all-tracks]', 'change', e => {
+      for (const b of boxes()) if (!b.closest('li').hidden) b.checked = e.target.checked;
+      refresh();
+    });
+    on('.ss-music-tracks','keydown',e => {
+      if (e.key === 'Escape') {
+        for (const b of boxes()) b.checked = false;
+        one('[data-all-tracks]').checked = false;
+        refresh();
+      }
+    });
+    for (const btn of root.querySelectorAll('[data-track-op]')) btn.addEventListener('click', async () => {
+      const action = btn.dataset.trackOp;
+      const source = this._activeMusicPlaylistId();
+      const ids = selected();
+      const target = action === 'duplicate' ? source : one('[data-track-target]').value;
+      if (action === 'remove' && !win.confirm(t('RemoveTrack') + ' (' + ids.length + ')?')) return;
+      const name = !target && action !== 'remove' ? win.prompt(t('PlaylistName')) : null;
+      if (!target && !name && action !== 'remove') return;
+      try {
+        await this.soundstage.importManager.editTracks(source, ids, action === 'duplicate' ? 'copy' : action, target, name);
+        this.render();
+      } catch (error) { this._notify('warn','SOUNDSTAGE.SaveFailed',error.message); }
+    });
+  }
+
   async _onRender(context, options) {
     await super._onRender(context, options);
     this._renderedSessionSignature = context?.sessionSignature ?? this._sessionUiSignature();
     this._bindInputListeners();
+    const fx = this.element.querySelector('[data-fx-board]');
+    if (context.activeSfx && fx) {
+      fx.scrollTop = this._fxScroll ?? 0;
+      fx.onscroll = () => { this._fxScroll = fx.scrollTop; };
+      if (this._revealGroup) {
+        [...fx.querySelectorAll('.ss-fx-group')].find(el => el.dataset.groupId === this._revealGroup)?.scrollIntoView({block:'nearest'});
+        this._revealGroup = null;
+      }
+      if (this._revealEffect) {
+        [...fx.querySelectorAll('.ss-sfx-item')].find(el => el.dataset.buttonId === this._revealEffect)?.scrollIntoView({block:'nearest'});
+        this._fxScroll = fx.scrollTop;
+        this._revealEffect = null;
+      }
+      const editor = fx.parentElement.querySelector('[data-inspector]');
+      if (context.showInspector && editor) {
+        editor.addEventListener('toggle', event => {
+          if (event.newState === 'closed' && editor.isConnected) {
+            this._selectedButtonId = null;
+            if (this._renderDeferred) this.render();
+          }
+        });
+        editor.showPopover();
+      }
+    }
+    clearInterval(this._musicClock);
+    if (context.activeMusic && context.musicPlaying) {
+      const seek = this.element.querySelector('[data-action="seek"]');
+      this._musicClock = setInterval(() => {
+        const time = this.soundstage.musicManager.captureCheckpoint()?.position;
+        if (!seek?.isConnected || seek.matches(':active') || !Number.isFinite(time)) return;
+        seek.previousElementSibling.textContent = formatTime(time);
+        if (!seek.disabled) {
+          seek.value = time;
+          seek.style.setProperty('--ss-fill', 100 * time / seek.max + '%');
+        }
+      }, 500);
+    }
   }
 
   _bindInputListeners() {
@@ -1031,9 +1230,12 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     });
 
     this.element.querySelectorAll('[data-ss-music-search]').forEach((input) => {
-      input.addEventListener('change', () => {
-        this._musicSearch = input.value ?? '';
-        if (this.rendered) this.render();
+      input.addEventListener('input', () => {
+        this._musicSearch = input.value;
+        const term = input.value.trim().toLowerCase();
+        this.element.querySelectorAll('[data-track-search]').forEach(row => {
+          row.hidden = !row.dataset.trackSearch.includes(term);
+        });
       });
     });
 
@@ -1054,28 +1256,15 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       input.addEventListener('change', () => this._onAmbienceGainCommit(input, layerId));
     });
 
-    this.element.querySelectorAll('[data-ss-amb-new-mix], [data-ss-amb-mix-name]').forEach((input) => {
-      input.addEventListener('focusout', () => {
-        setTimeout(() => {
-          if (this._renderDeferred && !this._isEditingAmbienceInput() && this.rendered) {
-            this._renderDeferred = false;
-            this.render();
-          }
-        }, 0);
-      });
-    });
-
     this.element.querySelectorAll('[data-ss-amb-transition]').forEach((input) => {
-      input.addEventListener('input', () => {
-        const seconds = clampMixerValue(Number(input.value) / 10);
-        const output = input.closest('.ss-amb-transition-field')?.querySelector('[data-ss-amb-transition-value]');
-        if (output) output.textContent = `${(seconds * 10).toFixed(1)}s`;
-        input.style.setProperty('--ss-fill', `${Math.round(seconds * 100)}%`);
-      });
       input.addEventListener('change', () => this._onAmbienceTransitionChange(input.value));
     });
 
     this.element.querySelectorAll('[data-action="seek"]').forEach((input) => {
+      input.addEventListener('input', () => {
+        input.style.setProperty('--ss-fill', `${100 * input.valueAsNumber / Number(input.max)}%`);
+        input.previousElementSibling.textContent = formatTime(input.valueAsNumber);
+      });
       input.addEventListener('change', (event) => {
         this._onSeekMusic(event, Number.parseFloat(input.value));
       });
@@ -1148,9 +1337,12 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     });
 
     this.element.querySelectorAll('[data-ss-button-search]').forEach((input) => {
-      input.addEventListener('change', () => {
+      input.addEventListener('input', async () => {
+        this._fxScroll = 0;
         this._buttonSearch = input.value ?? '';
-        if (this.rendered) this.render();
+        if (!this.rendered) return;
+        await this.render();
+        this.element?.querySelector('[data-ss-button-search]')?.focus();
       });
     });
 
@@ -1161,34 +1353,16 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       });
     });
 
-    this.element.querySelectorAll('[data-ss-group-filter]').forEach((select) => {
-      select.addEventListener('change', () => {
-        this._buttonGroupFilter = select.value ?? '';
-        if (this.rendered) this.render();
-      });
-    });
-
     this._bindDragAndDrop();
     this._bindMusicDragAndDrop();
     this._bindCollectionInteractions();
-    const groups = this.element.querySelector(".ss-organization");
-    const folders = this.element.querySelector(".ss-collection details");
-    groups?.addEventListener("toggle", () => { this._organizationOpen = groups.open; });
-    folders?.addEventListener("toggle", () => { this._foldersOpen = folders.open; });
-    const menu = this.element.querySelector('[data-sfx-menu]');
-    if (menu) this.element.querySelectorAll('.ss-sfx-item').forEach(tile => {
-      tile.addEventListener('contextmenu', event => {
-        if (!this._canEdit()) return;
-        event.preventDefault();
-        event.stopPropagation();
-        for (const button of menu.querySelectorAll('button')) button.dataset.buttonId = tile.dataset.buttonId;
-        menu.showPopover();
-        const view = menu.ownerDocument.defaultView;
-        menu.style.left = Math.max(0, Math.min(event.clientX, view.innerWidth - menu.offsetWidth)) + 'px';
-        menu.style.top = Math.max(0, Math.min(event.clientY, view.innerHeight - menu.offsetHeight)) + 'px';
-        menu.querySelector('button').focus();
-      });
+    this._bindQuickActions();
+    this._bindAmbience();
+    this.element.querySelectorAll('[data-channel-editor]').forEach(editor => {
+      editor.addEventListener('toggle', () => { this._channelEditors[editor.dataset.channelEditor] = editor.open; });
     });
+    const folders = this.element.querySelector(".ss-collection details");
+    folders?.addEventListener("toggle", () => { this._foldersOpen = folders.open; });
   }
 
   _bindMusicDragAndDrop() {
@@ -1227,6 +1401,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         item.classList.remove('drop-before', 'drop-after');
       });
       item.addEventListener('drop', async (event) => {
+        if (!this._draggingMusicEntryId) return;
         event.preventDefault();
         const dragged = this._draggingMusicEntryId;
         const targetId = entryId;
@@ -1264,79 +1439,131 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   _bindDragAndDrop() {
-    if (!this.element || !this._canEdit()) return;
-    const items = this.element.querySelectorAll('.ss-sfx-item[draggable="true"]');
-    items.forEach((item) => {
-      const buttonId = item.dataset.buttonId;
-      item.addEventListener('dragstart', (event) => {
-        if (!this._canEdit()) {
-          event.preventDefault();
-          return;
-        }
-        this._draggingButtonId = buttonId;
-        item.classList.add('dragging');
-        event.dataTransfer?.setData('text/plain', buttonId);
-        if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
-      });
-      item.addEventListener('dragend', () => {
-        this._draggingButtonId = null;
-        this._dropTarget = null;
-        item.classList.remove('dragging');
-        this._clearDropMarkers();
-      });
-      item.addEventListener('dragover', (event) => {
-        if (!this._draggingButtonId || this._draggingButtonId === buttonId) return;
-        event.preventDefault();
-        if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-        const rect = item.getBoundingClientRect();
-        const after = event.clientX > rect.left + rect.width / 2;
-        this._dropTarget = { buttonId, after };
-        this._clearDropMarkers();
-        item.classList.add(after ? 'drop-after' : 'drop-before');
-      });
-      item.addEventListener('dragleave', () => {
-        if (this._dropTarget?.buttonId === buttonId) this._dropTarget = null;
-        item.classList.remove('drop-before', 'drop-after');
-      });
-      item.addEventListener('drop', async (event) => {
-        event.preventDefault();
-        const dragged = this._draggingButtonId;
-        const targetId = buttonId;
-        const after = this._dropTarget?.after ?? false;
-        this._draggingButtonId = null;
-        this._dropTarget = null;
-        this._clearDropMarkers();
-        if (!dragged || dragged === targetId) return;
-        await this._reorderDroppedButton(dragged, targetId, after);
-      });
+    const root = this.element;
+    const board = root.querySelector('[data-fx-board]');
+    if (!board) return;
+    const menu = root.querySelector('[data-sfx-menu]');
+    menu.addEventListener('click', () => menu.hidePopover());
+    board.addEventListener('contextmenu', event => {
+      const tile = event.target.closest('.ss-sfx-item');
+      const options = event.target.closest('.ss-listbar')?.querySelector('[popovertarget]');
+      if (!tile && !options) return;
+      event.preventDefault();
+      if (options) return options.click();
+      const id = tile.dataset.buttonId;
+      menu.querySelector('strong').textContent = tile.querySelector('.ss-sfx-name').textContent;
+      for (const button of menu.querySelectorAll('button')) button.dataset.buttonId = id;
+      menu.querySelector('[data-action=sfxStop]').hidden = !Number(tile.dataset.instances);
+      menu.querySelector('[data-action=sfxFavorite]').setAttribute('aria-pressed', String(!!tile.querySelector('.fa-star')));
+      menu.showPopover();
+      const win = root.ownerDocument.defaultView;
+      menu.style.left = Math.max(0, Math.min(event.clientX, win.innerWidth - menu.offsetWidth)) + 'px';
+      menu.style.top = Math.max(0, Math.min(event.clientY, win.innerHeight - menu.offsetHeight)) + 'px';
+      menu.querySelector('button').focus();
+    });
+    for (const section of board.querySelectorAll('.ss-fx-group')) {
+      const toggle = section.querySelector('.ss-fx-toggle');
+      toggle.onclick = () => {
+        const grid = section.querySelector('.ss-sfx-grid');
+        grid.hidden = !grid.hidden;
+        toggle.setAttribute('aria-expanded', String(!grid.hidden));
+        if (grid.hidden) this._collapsedGroups.add(section.dataset.groupId);
+        else this._collapsedGroups.delete(section.dataset.groupId);
+      };
+    }
+    if (!this._canEdit()) return;
+    for (const button of root.querySelectorAll('[data-fx-files]')) {
+      button.onclick = () => {
+        const group = button.closest('.ss-fx-group')?.dataset.groupId || null;
+        const input = root.ownerDocument.createElement('input');
+        input.type = 'file';
+        input.multiple = true;
+        input.accept = 'audio/*';
+        input.onchange = () => this._channelImport([...input.files], 'sfx', null, null, null, null, null, group);
+        input.click();
+      };
+    }
+    const panel = board.closest('[data-tab-panel]');
+    let source;
+    const clear = () => {
+      source = null;
+      panel.querySelectorAll('.ss-drop-active').forEach(el => el.classList.remove('ss-drop-active'));
+    };
+    board.addEventListener('dragstart', event => {
+      source = event.target.closest('[draggable=true]');
+      if (!source) return;
+      event.dataTransfer.setData('application/x-soundstage-grid', 'move');
+      event.dataTransfer.effectAllowed = 'move';
+    });
+    board.addEventListener('dragend', clear);
+    panel.addEventListener('dragover', event => {
+      if (source) event.preventDefault();
+      const dest = event.target.closest('.ss-fx-group,.ss-fx-drop');
+      panel.querySelectorAll('.ss-fx-group,.ss-fx-drop').forEach(el => el.classList.toggle('ss-drop-active', el === dest));
+    });
+    panel.addEventListener('dragleave', event => {
+      if (!panel.contains(event.relatedTarget)) panel.querySelectorAll('.ss-drop-active').forEach(el => el.classList.remove('ss-drop-active'));
+    });
+    panel.addEventListener('drop', async event => {
+      const from = source;
+      clear();
+      if (!from || !this._canEdit()) return;
+      event.preventDefault();
+      const groupId = event.target.closest('.ss-fx-group')?.dataset.groupId || null;
+      const target = event.target.closest('.ss-sfx-item');
+      const id = from.dataset.buttonId;
+      const boardId = this._currentBoardId();
+      if (id) {
+        if (from === target) return;
+        const rect = target?.getBoundingClientRect();
+        await this._reorderDroppedButton(id, target?.dataset.buttonId, rect && event.clientX > rect.left + rect.width/2, groupId);
+      } else {
+        const order = this.soundstage.library.getGroupsForBoard(boardId).map(g => g.id);
+        const moved = from.closest('.ss-fx-group').dataset.groupId;
+        if (!order.includes(moved) || moved === groupId) return;
+        order.splice(order.indexOf(moved), 1);
+        order.splice(groupId ? order.indexOf(groupId) : order.length, 0, moved);
+        await this._editBoard((manager, catalog) => { catalog.soundboards[boardId].groupOrder = order; });
+      }
     });
   }
 
-  _clearDropMarkers() {
-    this.element?.querySelectorAll('.ss-sfx-item.drop-before, .ss-sfx-item.drop-after')
-      .forEach((el) => el.classList.remove('drop-before', 'drop-after'));
+  async _editBoard(edit) {
+    if (!this._canEdit()) return;
+    try {
+      await this.soundstage.importManager.batch(edit);
+      if (this.rendered) await this.render();
+    } catch (error) {
+      this._notify('warn','SOUNDSTAGE.SaveFailed',error.message);
+    }
   }
 
-  async _reorderDroppedButton(draggedId, targetId, after) {
-    if (!this._canEdit()) return;
+  async _duplicateEffect(buttonId) {
     const boardId = this._currentBoardId();
-    const board = this.soundstage.library?.getSoundboard?.(boardId);
-    const order = [...(board?.buttonIds ?? [])];
-    const from = order.indexOf(draggedId);
-    if (from < 0) return;
-    order.splice(from, 1);
-    let targetIndex = order.indexOf(targetId);
-    if (targetIndex < 0) return;
-    if (after) targetIndex += 1;
-    order.splice(targetIndex, 0, draggedId);
-    const result = await this.soundstage.importManager.reorderButtons(boardId, order);
-    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
-    if (this.rendered) this.render();
+    await this._editBoard(async (manager, catalog) => {
+      const src = catalog.sfxButtons[buttonId];
+      const copy = await manager.addAssetToSoundboard(src.assetId, {boardId, groupId:src.groupId, label:src.label, duplicate:true});
+      if (!copy.success) return copy;
+      return manager.updateButton(copy.buttonId, {gain:src.gain, presentation:src.presentation});
+    });
+  }
+
+  async _reorderDroppedButton(draggedId, targetId, after, groupId) {
+    const boardId = this._currentBoardId();
+    await this._editBoard(async (manager, catalog) => {
+      const order = [...catalog.soundboards[boardId].buttonIds];
+      if (!order.includes(draggedId) || (targetId && !order.includes(targetId))) throw new Error('Button not found');
+      order.splice(order.indexOf(draggedId), 1);
+      order.splice(targetId ? order.indexOf(targetId) + (after ? 1 : 0) : order.length, 0, draggedId);
+      const moved = await manager.updateButton(draggedId, {boardId, groupId});
+      if (!moved.success) return moved;
+      this._collapsedGroups.delete(groupId || '');
+      return manager.reorderButtons(boardId, order);
+    });
   }
 
   /**
-   * Collection drag & drop: library assets can be dragged onto folder nodes to be organized, and
-   * files/folders dropped on the library or on a folder node are imported into that target (R-05/R-06).
+   * Folder drops move an asset. Channels reuse the asset and leave its folder intact.
    */
   _bindCollectionInteractions() {
     if (!this.element || !this._canEdit()) return;
@@ -1352,7 +1579,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         row.classList.add('dragging');
         event.dataTransfer?.setData(ASSET_DRAG_MIME, assetId);
         event.dataTransfer?.setData('text/plain', assetId);
-        if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+        if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copyMove';
       });
       row.addEventListener('dragend', () => {
         this._draggingAssetId = null;
@@ -1361,42 +1588,68 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       });
     });
 
-    this.element.querySelectorAll('[data-ss-folder-drop]').forEach((zone) => {
-      this._bindCollectionDropZone(zone, zone.dataset?.folderId || null);
+    this.element.querySelectorAll('[data-ss-folder-drop]').forEach(zone => {
+      this._bindAudioDropZone(zone, { folderId: zone.dataset.folderId || null });
     });
     const libraryZone = this.element.querySelector('[data-ss-library-drop]');
-    if (libraryZone) this._bindCollectionDropZone(libraryZone, this._folderFilter || null);
+    if (libraryZone) this._bindAudioDropZone(libraryZone, { folderId: this._folderFilter || null });
+    for (const channel of ['sfx', 'ambience', 'music']) {
+      this.element.querySelectorAll(`[data-tab="${channel}"], [data-tab-panel="${channel}"]`).forEach(zone => {
+        this._bindAudioDropZone(zone, { channel });
+      });
+    }
   }
 
-  _bindCollectionDropZone(zone, folderId) {
-    if (!zone?.addEventListener) return;
-    const eventTypes = (event) => Array.from(event.dataTransfer?.types ?? []);
-    zone.addEventListener('dragover', (event) => {
-      const types = eventTypes(event);
-      if (!types.includes('Files') && !types.includes(ASSET_DRAG_MIME)) return;
+  _bindAudioDropZone(zone, { channel, folderId = null }) {
+    const accepts = event => this._canEdit() && Array.from(event.dataTransfer?.types ?? [])
+      .some(type => type === 'Files' || type === ASSET_DRAG_MIME || (['music','sfx','ambience'].includes(channel) && type === 'text/plain' && !this._draggingMusicEntryId));
+    zone.addEventListener('dragover', event => {
+      if (!accepts(event)) return;
       event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = types.includes(ASSET_DRAG_MIME) ? 'move' : 'copy';
-      zone.classList?.add('ss-drop-active');
+      event.stopPropagation();
+      const move = !channel && Array.from(event.dataTransfer.types).includes(ASSET_DRAG_MIME);
+      event.dataTransfer.dropEffect = move ? 'move' : 'copy';
+      zone.classList.add('ss-drop-active');
     });
-    zone.addEventListener('dragleave', () => zone.classList?.remove('ss-drop-active'));
-    zone.addEventListener('drop', async (event) => {
-      const types = eventTypes(event);
-      const draggedAssetId = event.dataTransfer?.getData?.(ASSET_DRAG_MIME)
-        || (types.includes(ASSET_DRAG_MIME) ? this._draggingAssetId : null);
-      if (draggedAssetId) {
-        event.preventDefault();
-        event.stopPropagation?.();
-        this._draggingAssetId = null;
-        zone.classList?.remove('ss-drop-active');
-        await this._moveAssetToFolder(draggedAssetId, folderId);
-        return;
-      }
-      if (!types.includes('Files')) return;
+    zone.addEventListener('dragleave', event => {
+      if (!zone.contains(event.relatedTarget)) zone.classList.remove('ss-drop-active');
+    });
+    zone.addEventListener('drop', async event => {
+      zone.classList.remove('ss-drop-active');
+      if (!accepts(event)) return;
+      const group = event.target?.closest('.ss-fx-group')?.dataset.groupId || null;
       event.preventDefault();
-      event.stopPropagation?.();
-      zone.classList?.remove('ss-drop-active');
-      const files = await this._collectDroppedFiles(event.dataTransfer);
-      if (files.length) await this._importDroppedFiles(files, folderId);
+      event.stopPropagation();
+      const transfer = event.dataTransfer;
+      const assetId = Array.from(transfer.types).includes(ASSET_DRAG_MIME)
+        ? transfer.getData(ASSET_DRAG_MIME) || this._draggingAssetId : null;
+      this._draggingAssetId = null;
+      try {
+        if (assetId) {
+          if (channel === 'sfx') return await this._channelImport([], channel, null, assetId, null, null, null, group);
+          if (channel === "ambience") return await this._channelImport([], channel, null, assetId);
+          if (channel === "music") return await this._channelImport([], channel, this._activeMusicPlaylistId(), assetId);
+          return await this._moveAssetToFolder(assetId, folderId);
+        }
+        if (['music','sfx','ambience'].includes(channel) && !Array.from(transfer.types).includes('Files')) {
+          let data;
+          try { data = JSON.parse(transfer.getData('text/plain')); } catch { return; }
+          const path = data?.fromFilePicker === true ? data.texture?.src :
+            data?.type === 'PlaylistSound' && data.uuid ? (await fromUuid(data.uuid))?.path : null;
+          if (typeof path !== 'string' || !path || path.startsWith('//') || /^[a-z]+:/i.test(path)) return;
+          return await this._channelImport([], channel, channel === 'music' ? this._activeMusicPlaylistId() : null, null, null, null, path, group);
+        }
+        // Capture the destination before reading directories or uploading a batch.
+        const playlistId = channel === 'music' ? this._activeMusicPlaylistId() : null;
+        if (channel === 'music' && playlistId && !this.soundstage.worldStore.getCatalog().playlists?.[playlistId]) {
+          return this._notify('warn', 'SOUNDSTAGE.MusicNoPlaylist');
+        }
+        const files = await this._collectDroppedFiles(transfer);
+        if (channel === 'sfx' && files.length) return await this._channelImport(files, channel, null, null, null, folderId, null, group);
+        await this._importDroppedFiles(files, folderId, channel, playlistId);
+      } catch (error) {
+        this._notify('error', 'SOUNDSTAGE.ImportFailed', error.message);
+      }
     });
   }
 
@@ -1436,18 +1689,168 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     return files;
   }
 
-  async _importDroppedFiles(files, folderId = null) {
-    if (!game.user?.isGM || !files?.length) return;
+  async _channelImport(files, channel, playlistId, assetId = null, url = null, folderId = null, path = null, targetGroup = null) {
+    if (!this._canEdit()) return;
+    if (this._importing) return this._notify('warn', 'SOUNDSTAGE.BusyImport');
+    this._importing = true;
+    const text = key => this._localize('SOUNDSTAGE.' + key);
+    const boardId = this._currentBoardId();
+    const importedEffects = [];
+    const importedLayers = [];
+    const importMixId = this._currentSession()?.layerState?.activeMixId;
+    const folderMixes = [];
+    const progress = this.element?.querySelector?.('[data-ss-progress]');
+    const groups = new Map();
+    const relative = file => file.relativePath || file.webkitRelativePath || file.name;
+    for (const file of files) {
+      const path = relative(file);
+      const root = files !== this._retry && (channel === 'music' || channel === 'ambience' || (channel === 'sfx' && !targetGroup)) && path.includes('/') ? path.split('/')[0] : '';
+      if (!groups.has(root)) groups.set(root, []);
+      groups.get(root).push(file);
+    }
+    if (assetId || url || path) groups.set('', []);
+    let destination;
     try {
-      const results = await this.soundstage.importManager.importFiles(files, folderId);
+      const results = await this.soundstage.importManager.batch(async (manager, catalog) => {
+        const all = [];
+        let count = 0;
+        for (const [root, items] of groups) {
+          const folderLayers = {};
+          const asMix = channel === 'ambience' && root && this.element?.ownerDocument?.defaultView?.confirm(text('FolderMix')+' '+root);
+          let groupId = targetGroup;
+          let id = root ? null : playlistId;
+          let name = (root.trim() || 'Músicas avulsas').slice(0, 80);
+          const find = n => Object.values(catalog.playlists).find(p => p.name?.toLowerCase() === n.toLowerCase());
+          if (channel === 'music' && !id) {
+            id = find(name)?.id;
+            if (root && id) {
+              const choice = await foundry.applications.api.DialogV2.wait({
+                window: { title: text('Playlist') },
+                content: '<p>' + foundry.utils.escapeHTML(name) + '</p>',
+                buttons: ['CompleteList','CreateAnother','CancelImport'].map(action => ({
+                  action, label: text(action), callback: () => action
+                })), rejectClose: false
+              });
+              if (choice === 'CreateAnother') {
+                id = null;
+                let i = 2;
+                const base = name.slice(0,70);
+                while (find(name)) name = base + ' (' + i++ + ')';
+              } else if (choice !== 'CompleteList') continue;
+            }
+          }
+          if (id && !catalog.playlists[id]) throw new Error(text('MusicNoPlaylist'));
+          if (root) items.sort((a,b) => relative(a).localeCompare(relative(b),'pt-BR',{numeric:true}));
+          const opts = { categories: [channel], folderId };
+          const valid = items.filter(file => {
+            if (Object.hasOwn(CONST.AUDIO_FILE_EXTENSIONS, file.name.split('.').pop().toLowerCase())) return true;
+            all.push({ itemId: relative(file), status:'failed', error:text('UnsupportedAudio') });
+            return false;
+          });
+          const rows = assetId ? [{ assetId, itemId:assetId, status:'registered', existing:true }]
+            : path ? [manager.registerPath(path, opts)]
+            : url ? [await manager.importUrl(url, opts)]
+            : valid.length ? await manager.importFiles(valid, folderId, { ...opts, progress: () => {
+              if (progress) progress.textContent = ++count + '/' + files.length;
+            } }) : [];
+          const seen = new Set((catalog.playlists[id]?.entryOrder ?? []).map(e => catalog.playlistEntries[e]?.assetId));
+          for (const row of rows) {
+            all.push(row);
+            if (row.status !== 'registered') continue;
+            const asset = catalog.assets[row.assetId];
+            if (!asset) throw new Error('Asset not found');
+            asset.categories = [...new Set([...(asset.categories ?? []), channel])];
+            if (channel === 'music') {
+              if (!id) {
+                const created = await manager.createPlaylist(name);
+                if (!created.success) throw new Error(created.error);
+                id = created.playlistId;
+              }
+              destination = id;
+              if (seen.has(asset.id)) { row.skipped = true; continue; }
+              seen.add(asset.id);
+            }
+            if (channel === 'sfx' && root && !groupId) {
+              const label = root.trim().slice(0,40);
+              const existing = Object.values(catalog.soundboards[boardId]?.groups ?? {}).find(g => g.name?.toLowerCase() === label.toLowerCase());
+              const created = existing ? {success:true, groupId:existing.id} : await manager.createGroup(boardId,label);
+              if (!created.success) throw new Error(created.error);
+              groupId = created.groupId;
+            }
+            const link = channel === 'music' ? await manager.addPlaylistEntry(id, asset.id)
+              : channel === 'sfx' ? await manager.addAssetToSoundboard(asset.id, {boardId, groupId})
+              : await manager.createAmbientLayer(asset.id);
+            if (!link.success) throw new Error(link.error);
+            if (channel === 'sfx' && link.buttonId) importedEffects.push(catalog.sfxButtons[link.buttonId]);
+            if (channel === 'ambience' && link.layerId) {
+              if (asMix) folderLayers[link.layerId] = {layerId:link.layerId,active:false,gain:1};
+              else importedLayers.push(link.layerId);
+            }
+            row.skipped = !!link.existing;
+          }
+          if (Object.keys(folderLayers).length) {
+            let label = root.slice(0,75), index = 2;
+            while (Object.values(catalog.ambientMixes).some(m=>m.name.toLowerCase()===label.toLowerCase())) label = root.slice(0,70)+' ('+(index++)+')';
+            const created = await manager.createAmbientMix(label);
+            if (!created.success) throw new Error(created.error);
+            const saved = await manager.updateAmbientMix(created.mixId,{links:folderLayers});
+            if (!saved.success) throw new Error(saved.error);
+            folderMixes.push(label);
+            if (!this._currentSession()?.layerState?.activeMixId) importedLayers.push(...Object.keys(folderLayers));
+          }
+        }
+        return all;
+      });
+      if (importedLayers.length && importMixId === this._currentSession()?.layerState?.activeMixId) await this._includeLayers(importedLayers);
+      for (const name of folderMixes) this._notify('info','SOUNDSTAGE.AmbienceMixCreated',name);
+      if (destination) {
+        this._editPlaylist = destination;
+        if (this.rendered) this._saveLayout();
+        this._musicSearch = '';
+      }
       this._recordImportResults(results);
-      this._notifyImportResults(results);
+      const failed = new Set(results.filter(r => r.status === 'failed' && r.error !== text('UnsupportedAudio')).map(r => r.itemId));
+      this._retry = groups.size > 1 ? [] : files.filter(f => failed.has(relative(f)));
+      this._retryChannel = channel;
+      this._retryFolder = folderId;
+      this._retryGroup = targetGroup;
+      this._retryPlaylist = destination || playlistId;
+      if (!destination && [...groups.keys()].some(Boolean)) this._retry = [];
+      const ok = results.filter(r => r.status === 'registered');
+      if (ok.length) {
+        if (this._libraryOpen) this._importChannel = channel;
+        this._searchQuery = this._assetTagFilter = this._assetCategoryFilter = '';
+        this._assetFavoritesOnly = false;
+        this._folderFilter = folderId;
+        if (channel === 'sfx') {
+          for (const effect of importedEffects) this._collapsedGroups.delete(effect.groupId || '');
+          this._revealEffect = importedEffects.find(e => e.groupId === targetGroup)?.id ?? importedEffects[0]?.id;
+          this._buttonSearch = '';
+          this._buttonFavoritesOnly = false;
+        }
+      }
+      const counts = [['AddedCount', ok.filter(r => !r.skipped).length],
+        ['SkippedCount', ok.filter(r => r.skipped).length], ['FailedCount', results.length - ok.length]];
+      this._summary = '';
+      if (results.length) this._notify(failed.size ? 'warn' : 'info','SOUNDSTAGE.ImportDone',
+        counts.filter(([,count]) => count).map(([key,count]) => text(key) + ' ' + count).join(' · '));
+      return results;
     } catch (error) {
-      this._recordImportResults([{ itemId: 'drop', status: 'failed', error: error.message }]);
-      this._notify('error', 'SOUNDSTAGE.ImportFailed', error.message);
+      this._summary = text('ImportFailed') + ' ' + error.message;
+      this._recordImportResults([{ itemId: channel, status: 'failed', error: error.message }]);
+      this._notify('error','SOUNDSTAGE.ImportFailed',error.message);
     } finally {
+      this._importing = false;
+      if (progress) progress.textContent = '';
       if (this.rendered) this.render();
     }
+  }
+
+  async _importDroppedFiles(files, folderId, channel, playlistId) {
+    if (!this._canEdit() || !files.length) return;
+    const target = channel || this._importChannel || this._activeTab;
+    const list = channel ? playlistId : target === 'music' ? this._activeMusicPlaylistId() : null;
+    return this._channelImport(files, target, list, null, null, folderId);
   }
 
   async _moveAssetToFolder(assetId, folderId = null) {
@@ -1469,17 +1872,6 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       }));
     if (!list.length) return;
     this._importResults = [...(this._importResults ?? []), ...list].slice(-100);
-  }
-
-  _notifyImportResults(results) {
-    const list = Array.isArray(results) ? results.filter(Boolean) : [results].filter(Boolean);
-    if (!list.length) return;
-    const failed = list.filter((result) => result.status !== 'registered');
-    const done = list.length - failed.length;
-    if (done > 0) this._notify('info', 'SOUNDSTAGE.ImportDone', `${done}/${list.length}`);
-    if (failed.length) {
-      this._notify('warn', 'SOUNDSTAGE.ImportFailed', failed.map((item) => `${item.itemId} (${item.error})`).join(', '));
-    }
   }
 
   _currentSession() {
@@ -1512,34 +1904,12 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!this._canEdit()) return;
     const files = Array.from(input?.files ?? []);
     if (!files.length) return;
-    const folderId = this._folderFilter || null;
-    try {
-      const results = await this.soundstage.importManager.importFiles(files, folderId);
-      this._recordImportResults(results);
-      this._notifyImportResults(results);
-    } catch (error) {
-      this._notify("error", "SOUNDSTAGE.ImportFailed", error.message);
-    } finally {
-      if (input) input.value = "";
-      if (this.rendered) this.render();
-    }
+    input.value = "";
+    return this._importDroppedFiles(files, this._folderFilter || null);
   }
 
   async _onImportFolder(event, input) {
-    if (!this._canEdit()) return;
-    const files = Array.from(input?.files ?? []);
-    if (!files.length) return;
-    const folderId = this._folderFilter || null;
-    try {
-      const results = await this.soundstage.importManager.importFiles(files, folderId);
-      this._recordImportResults(results);
-      this._notifyImportResults(results);
-    } catch (error) {
-      this._notify("error", "SOUNDSTAGE.ImportFailed", error.message);
-    } finally {
-      if (input) input.value = "";
-      if (this.rendered) this.render();
-    }
+    return this._onImportFiles(event, input);
   }
 
   /** Import an authorized direct audio URL into the library (R-06; no bypass of source permissions). */
@@ -1548,21 +1918,11 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     const input = this.element.querySelector('[data-ss-import-url]');
     const url = String(input?.value ?? '').trim();
     if (!url) return null;
-    try {
-      const result = await this.soundstage.importManager.importUrl(url, {
-        folderId: this._folderFilter || null,
-        categories: this._assetCategoryFilter ? [this._assetCategoryFilter] : undefined
-      });
-      this._recordImportResults([result]);
-      this._notifyImportResults([result]);
-      if (result?.status === 'registered' && input) input.value = '';
-      return result;
-    } catch (error) {
-      this._notify("error", "SOUNDSTAGE.ImportFailed", error.message);
-      return { itemId: url, status: "failed", error: error.message };
-    } finally {
-      if (this.rendered) this.render();
-    }
+    const channel = this._importChannel || this._activeTab;
+    const rows = await this._channelImport([], channel,
+      channel === 'music' ? this._activeMusicPlaylistId() : null, null, url, this._folderFilter);
+    if (rows?.[0]?.status === 'registered') input.value = '';
+    return rows?.[0];
   }
 
   async _onAssetSelect(event, assetId) {
@@ -1640,7 +2000,16 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   async _onSfxAdd(event, assetId) {
     if (!this._canEdit()) return;
     try {
-      const result = await this.soundstage.importManager.addAssetToSoundboard(assetId);
+      const result = await this.soundstage.importManager.addAssetToSoundboard(assetId, {
+        boardId: this._currentBoardId(),
+        groupId: null
+      });
+      if (result.success) {
+        this._collapsedGroups.delete(this.soundstage.library.getButton(result.buttonId)?.groupId || '');
+        this._revealEffect = result.buttonId;
+        this._buttonSearch = '';
+        this._buttonFavoritesOnly = false;
+      }
       if (!result?.success) this._notify("warn", "SOUNDSTAGE.AddFailed", result?.error ?? "");
       else this._notify("info", "SOUNDSTAGE.AddDone");
     } catch (error) {
@@ -1653,6 +2022,8 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   async _onSfxTrigger(event, buttonId) {
     try {
       const result = await this.soundstage.sfxManager.triggerButton(buttonId);
+      if (result?.success) this._failedEffects.delete(buttonId);
+      else if (result?.error !== 'Permission denied') this._failedEffects.add(buttonId);
       if (!result?.success) this._notify("warn", "SOUNDSTAGE.SfxFailed", result?.error ?? "");
     } catch (error) {
       this._notify("error", "SOUNDSTAGE.SfxFailed", error.message);
@@ -1679,7 +2050,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!this._canEdit() || !buttonId) return;
     this._selectedButtonId = !field && this._selectedButtonId === buttonId ? null : buttonId;
     if (this.rendered) await this.render();
-    if (field === 'label' || field === 'icon') {
+    if (field) {
       const input = this.element?.querySelector(`[data-ss-inspector-${field}]`);
       input?.focus();
       input?.select?.();
@@ -1727,6 +2098,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
 
     const result = await this.soundstage.importManager.updateButton(buttonId, {
       label,
+      gain: Number(read('[data-ss-inspector-gain]') || 1),
       groupId,
       presentation: { icon: icon || null, image: image || null, color: color || null }
     });
@@ -1739,6 +2111,8 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       if (!assetResult?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', assetResult?.error ?? '');
     }
     this._selectedButtonId = null;
+    this._collapsedGroups.delete(groupId || '');
+    this._revealEffect = buttonId;
     this._notify('info', 'SOUNDSTAGE.ButtonSaved');
     if (this.rendered) this.render();
     return result;
@@ -1746,6 +2120,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
 
   async _onSfxDelete(event, buttonId) {
     if (!this._canEdit() || !buttonId) return;
+    if (event?.target && !this.element.ownerDocument.defaultView.confirm(this._localize('SOUNDSTAGE.DeleteButton') + '?')) return;
     const result = await this.soundstage.importManager.removeButton(buttonId);
     if (!result?.success) this._notify('warn', 'SOUNDSTAGE.DeleteFailed', result?.error ?? '');
     else this._notify('info', 'SOUNDSTAGE.ButtonDeleted');
@@ -1761,15 +2136,19 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   async _onSfxFavoriteFilter() {
+    this._fxScroll = 0;
     this._buttonFavoritesOnly = !this._buttonFavoritesOnly;
     if (this.rendered) this.render();
   }
 
   async _onGroupCreate() {
     if (!this._canEdit() || !this.element) return;
-    const input = this.element.querySelector('[data-ss-group-name]');
-    const name = input?.value ?? '';
+    const name = this.element.ownerDocument.defaultView.prompt(this._localize('SOUNDSTAGE.NewGroup'))?.trim();
+    if (!name) return;
+    this._buttonSearch = '';
+    this._buttonFavoritesOnly = false;
     const result = await this.soundstage.importManager.createGroup(this._currentBoardId(), name);
+    if (result.success) this._revealGroup = result.groupId;
     if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
     else this._notify('info', 'SOUNDSTAGE.GroupCreated', result.group?.name ?? name);
     if (this.rendered) this.render();
@@ -1777,8 +2156,9 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
 
   async _onGroupRename(event, groupId) {
     if (!this._canEdit() || !groupId || !this.element) return { success: false, error: 'Permission denied' };
-    const input = this.element.querySelector(`[data-ss-group-rename-input][data-group-id="${groupId}"]`);
-    const name = input?.value ?? '';
+    const group = this.soundstage.library.getGroupsForBoard(this._currentBoardId()).find(g => g.id === groupId);
+    const name = this.element.ownerDocument.defaultView.prompt(this._localize('SOUNDSTAGE.GroupName'), group?.name)?.trim();
+    if (!name) return;
     const result = await this.soundstage.importManager.renameGroup(this._currentBoardId(), groupId, name);
     if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
     else this._notify('info', 'SOUNDSTAGE.GroupRenamed', result.group?.name ?? name);
@@ -1788,10 +2168,11 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
 
   async _onGroupDelete(event, groupId) {
     if (!this._canEdit() || !groupId) return { success: false, error: 'Permission denied' };
+    if (!this.element.ownerDocument.defaultView.confirm(this._localize('SOUNDSTAGE.RemoveGroupConfirm'))) return;
+    this._collapsedGroups.delete('');
     const result = await this.soundstage.importManager.deleteGroup(this._currentBoardId(), groupId);
     if (!result?.success) this._notify('warn', 'SOUNDSTAGE.DeleteFailed', result?.error ?? '');
     else this._notify('info', 'SOUNDSTAGE.GroupDeleted');
-    if (this._buttonGroupFilter === groupId) this._buttonGroupFilter = '';
     if (this.rendered) this.render();
     return result;
   }
@@ -1803,7 +2184,11 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     try {
       const result = await this.soundstage.importManager.uploadButtonImage(this._selectedButtonId, file);
       if (!result?.success) this._notify('warn', 'SOUNDSTAGE.ImageUploadFailed', result?.error ?? '');
-      else this._notify('info', 'SOUNDSTAGE.ImageUploaded');
+      else {
+        this._notify('info', 'SOUNDSTAGE.ImageUploaded');
+        const field = input.closest?.('[data-inspector]')?.querySelector('[data-ss-inspector-image]');
+        if (field) field.value = result.imagePath;
+      }
       if (this.rendered) this.render();
       return result;
     } catch (error) {
@@ -1845,6 +2230,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   async _onTabChange(event, tabId) {
+    if (this._libraryOpen && tabId === this._activeTab) return this._onLibraryToggle();
     this.activeTab = tabId;
   }
 
@@ -1978,10 +2364,148 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     await this._flushMixerValue(channel, safeValue);
   }
 
+  _ambientIds(state = this._currentSession()?.layerState ?? {}) {
+    const catalog = this.soundstage.worldStore.getCatalog();
+    const layers = catalog.ambientLayers ?? {};
+    const ids = Object.keys(state).filter(id => Object.hasOwn(layers,id));
+    if (catalog.ambientMixes?.[state.activeMixId]) return ids;
+    const order = this._currentSession()?.ambientOrder ?? [];
+    return [...new Set([...order.filter(id => Object.hasOwn(layers,id)), ...Object.keys(layers)])];
+  }
+
+  _ambientDirty(state = this._currentSession()?.layerState ?? {}) {
+    const mix = state.activeMixId && this.soundstage.library?.getMix?.(state.activeMixId);
+    if (!mix) return Object.values(state).some(entry => entry?.active || (entry?.gain ?? 1) !== 1);
+    const saved = Object.keys(mix.links ?? {});
+    const ids = this._ambientIds(state);
+    return ids.length !== saved.length || ids.some((id,i) => id !== saved[i] ||
+      Boolean(state[id]?.active) !== Boolean(mix.links[id]?.active) ||
+      (state[id]?.gain ?? 1) !== (mix.links[id]?.gain ?? 1));
+  }
+
+  async _editAmbience(operation, ids = this._ambientIds()) {
+    const mixId = this._currentSession()?.layerState?.activeMixId ?? null;
+    if (operation === 'stop') await this.soundstage.ambienceManager?.stopPreview?.();
+    const result = await this._submit({ type:'editAmbience',operation,ids,mixId });
+    if (!result?.success) this._notify('warn','SOUNDSTAGE.AmbienceApplyFailed',result?.error);
+    if (this.rendered) await this.render();
+    return result;
+  }
+
+  async _includeLayers(ids) {
+    if (!ids.length) return;
+    this._revealLayer = ids[0];
+    if (this._currentSession()?.layerState?.activeMixId) await this._editAmbience('add',[...new Set(ids)]);
+  }
+
+  _bindAmbience() {
+    const panel = this.element.querySelector('[data-tab-panel=ambience]');
+    if (!panel || this._activeTab !== 'ambience') return;
+    const scroll = panel.querySelector('[data-amb-scroll]');
+    scroll.scrollTop = this._ambScroll ?? 0;
+    scroll.onscroll = () => { this._ambScroll = scroll.scrollTop; };
+    if (this._revealLayer) {
+      [...scroll.querySelectorAll('.ss-amb-row')].find(row => row.dataset.layerId === this._revealLayer)?.scrollIntoView({block:'nearest'});
+      this._revealLayer = null;
+    }
+    if (!this._canEdit()) return;
+    panel.addEventListener('keydown', event => {
+      const open = panel.querySelector(':popover-open');
+      if (event.key === 'Escape' && open) {
+        event.stopPropagation();
+        event.preventDefault();
+        open.hidePopover();
+      }
+    });
+    panel.querySelector('[data-amb-add]')?.addEventListener('change', event => {
+      const id = event.target.value;
+      if (!id) return;
+      this._revealLayer = id;
+      this._onAmbienceLinkToggle(event,id,true);
+    });
+    panel.querySelector('[data-amb-drop]').onclick = () => panel.querySelector('[data-amb-files]').click();
+    panel.querySelector('.ss-amb-pick').oncontextmenu = event => {
+      event.preventDefault();
+      panel.querySelector('#ss-mixes').showPopover();
+    };
+    let source;
+    for (const row of scroll.querySelectorAll('.ss-amb-row')) {
+      row.ondragstart = event => {
+        source = row.dataset.layerId;
+        event.dataTransfer.setData('application/x-soundstage-layer',source);
+        event.dataTransfer.effectAllowed = 'move';
+      };
+      row.ondragover = event => {
+        if (!source) return;
+        event.preventDefault();
+        row.classList.add('ss-amb-target');
+      };
+      row.ondragleave = () => row.classList.remove('ss-amb-target');
+      row.ondragend = () => { source = null; };
+      row.ondrop = event => {
+        row.classList.remove('ss-amb-target');
+        if (!source) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const ids = this._ambientIds();
+        const from = ids.indexOf(source), to = ids.indexOf(row.dataset.layerId);
+        if (from < 0 || to < 0 || from === to) return;
+        ids.splice(to,0,...ids.splice(from,1));
+        this._editAmbience('order',ids);
+      };
+    }
+  }
+
+  async _onAmbienceEdit({layerId,field}) {
+    if (!this._canEdit()) return;
+    const layer = this.soundstage.library.getLayer(layerId);
+    if (!layer) return;
+    const manager = this.soundstage.importManager;
+    const save = async patch => {
+      const result = await manager.updateAmbientLayer(layerId,patch);
+      if (!result.success) this._notify('warn','SOUNDSTAGE.SaveFailed',result.error);
+      if (this.rendered) this.render();
+    };
+    const win = this.element.ownerDocument.defaultView;
+    if (field === 'name') {
+      const name = win.prompt(this._localize('SOUNDSTAGE.Rename'),layer.name)?.trim();
+      if (name) await save({name});
+    } else if (field === 'image') {
+      new foundry.applications.apps.FilePicker.implementation({type:'image',callback:image=>save({image})}).render({force:true});
+    } else if (field === 'color') {
+      const input = this.element.ownerDocument.createElement('input');
+      input.type = 'color';
+      input.value = layer.color || '#39d6be';
+      input.onchange = () => save({color:input.value});
+      input.click();
+    } else if (field === 'icon') {
+      const icon = await foundry.applications.api.DialogV2.wait({
+        window:{title:this._localize('SOUNDSTAGE.ChangeIcon')},
+        buttons:['water','cloud-rain','bolt','wind','fire','crow','tree','moon'].map(name=>({
+          action:name, label:name, icon:'fa-solid fa-'+name, callback:()=> 'fa-'+name
+        })),rejectClose:false
+      });
+      if (typeof icon === 'string' && icon.startsWith('fa-')) await save({icon});
+    } else if (field === 'copy') {
+      const result = await manager.createAmbientLayer(layer.assetId,{name:layer.name.slice(0,76)+' (2)',duplicate:true});
+      if (!result.success) return this._notify('warn','SOUNDSTAGE.SaveFailed',result.error);
+      await this._includeLayers([result.layerId]);
+      if (this.rendered) this.render();
+    }
+  }
+
   async _onAmbienceMixChange(mixId) {
-    if (!mixId) return;
-    const result = await this._submit({ type: 'applyMix', mixId });
-    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.AmbienceApplyFailed', result?.error ?? '');
+    if (mixId && this._ambientDirty() && !this.element.ownerDocument.defaultView.confirm(this._localize('SOUNDSTAGE.DiscardAmbient'))) {
+      if (this.rendered) this.render();
+      return;
+    }
+    this._ambScroll = 0;
+    if (!mixId) return this._editAmbience('free',[]);
+    const result = await this._submit({ type:'applyMix',mixId,useFade:true });
+    if (!result?.success) {
+      this._notify('warn','SOUNDSTAGE.AmbienceApplyFailed',result?.error);
+      if (this.rendered) this.render();
+    }
   }
 
   async _onAmbienceTransitionChange(value) {
@@ -2018,6 +2542,8 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       }
     }
     this._updateLayerGainDom(input, value);
+    const dirty = this.element?.querySelector?.('[data-amb-dirty]');
+    if (dirty) dirty.hidden = false;
     this._layerDragId = layerId;
     this._queueLayerGain(layerId, value);
   }
@@ -2078,93 +2604,125 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!this._canEdit() || !assetId) return;
     const result = await this.soundstage.importManager.createAmbientLayer(assetId);
     if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
-    else this._notify('info', 'SOUNDSTAGE.AmbientLayerAdded', result.layer?.name ?? '');
+    else {
+      await this._includeLayers([result.layerId]);
+      this._notify('info', 'SOUNDSTAGE.AmbientLayerAdded', result.layer?.name ?? '');
+    }
     if (this.rendered) this.render();
   }
 
   async _onAmbienceLayerDelete(event, layerId) {
     if (!this._canEdit() || !layerId) return;
+    const win = this.element.ownerDocument.defaultView;
+    const refs = Object.values(this.soundstage.worldStore.getCatalog().ambientMixes ?? {}).filter(m => m.links?.[layerId]);
+    if (refs.length) return win.alert(this._localize('SOUNDSTAGE.LayerUsed')+' '+refs.map(m=>m.name).join(', '));
+    if (!win.confirm(this._localize('SOUNDSTAGE.DeleteAmbient'))) return;
+    if (this._currentSession()?.layerState?.[layerId] && !(await this._editAmbience('remove',[layerId]))?.success) return;
     const result = await this.soundstage.importManager.removeAmbientLayer(layerId);
-    if (!result?.success) {
-      const refs = result?.references?.length ? ` (${result.references.join(', ')})` : '';
-      this._notify('warn', 'SOUNDSTAGE.DeleteFailed', `${result?.error ?? ''}${refs}`);
-    } else {
-      this._notify('info', 'SOUNDSTAGE.AmbienceLayerRemoved');
+    if (!result?.success) this._notify('warn','SOUNDSTAGE.DeleteFailed',result?.error);
+    else this._notify('info', 'SOUNDSTAGE.AmbienceLayerRemoved');
+    if (this.rendered) this.render();
+  }
+
+  _ambientSnapshot() {
+    const state = this._currentSession()?.layerState ?? {};
+    const snapshot = {transitionMs:state.transitionMs ?? 1000};
+    for (const id of this._ambientIds(state)) snapshot[id] = state[id] ?? {layerId:id,active:false,gain:1};
+    return snapshot;
+  }
+
+  async _onAmbienceMixCreate(mode = 'empty') {
+    if (!this._canEdit() || !this.element) return;
+    const duplicate = mode === "duplicate";
+    const mix = duplicate && this.soundstage.library.getMix(this._currentSession()?.layerState?.activeMixId);
+    if (duplicate && !mix) return;
+    const name = await foundry.applications.api.DialogV2.prompt({
+      window: { title: this._localize('SOUNDSTAGE.NewMix') },
+      content: '<label>' + this._localize('SOUNDSTAGE.MixName') +
+        '<input type="text" name="ambientMixName" required autofocus></label>',
+      render: (_event, dialog) => {
+        if (mix) dialog.element.querySelector('input[name="ambientMixName"]').value = mix.name + ' (2)';
+      },
+      ok: {
+        label: this._localize('SOUNDSTAGE.AddMix'),
+        callback: (_event, button) => button.form.elements.ambientMixName.value.trim()
+      },
+      rejectClose: false
+    });
+    if (!name || !this._canEdit()) return;
+    const snapshot = mode === 'snapshot' ? this._ambientSnapshot() : null;
+    try {
+      const result = await this.soundstage.importManager.batch(async manager => {
+        const created = await manager.createAmbientMix(name);
+        if (!created.success || mode === 'empty') return created;
+        const saved = duplicate ? await manager.updateAmbientMix(created.mixId,{links:mix.links})
+          : await manager.saveAmbientMix(created.mixId,snapshot);
+        return saved.success ? created : saved;
+      });
+      if (!duplicate) {
+        const applied = await this._submit({type:'applyMix',mixId:result.mixId,useFade:true});
+        if (!applied?.success) this._notify('warn','SOUNDSTAGE.AmbienceApplyFailed',applied?.error);
+      }
+      this._notify('info','SOUNDSTAGE.AmbienceMixCreated',name);
+    } catch (error) {
+      this._notify('warn','SOUNDSTAGE.SaveFailed',error.message);
     }
     if (this.rendered) this.render();
   }
 
-  async _onAmbienceMixCreate() {
-    if (!this._canEdit() || !this.element) return;
-    const name = this.element.querySelector('[data-ss-amb-new-mix]')?.value ?? '';
-    const result = await this.soundstage.importManager.createAmbientMix(name);
-    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
-    else this._notify('info', 'SOUNDSTAGE.AmbienceMixCreated', result.mix?.name ?? name);
-    if (this.rendered) this.render();
-  }
-
   async _onAmbienceMixRename() {
-    if (!this._canEdit() || !this.element) return;
+    if (!this._canEdit()) return;
     const mixId = this._currentSession()?.layerState?.activeMixId;
-    if (!mixId) return this._notify('warn', 'SOUNDSTAGE.AmbienceNoMix');
-    const name = this.element.querySelector('[data-ss-amb-mix-name]')?.value ?? '';
-    const result = await this.soundstage.importManager.updateAmbientMix(mixId, { name });
-    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
-    else this._notify('info', 'SOUNDSTAGE.AmbienceMixRenamed', result.mix?.name ?? name);
+    if (!mixId) return;
+    const name = this.element.ownerDocument.defaultView.prompt(this._localize('SOUNDSTAGE.MixName'),this.soundstage.library.getMix(mixId)?.name)?.trim();
+    if (!name) return;
+    const result = await this.soundstage.importManager.updateAmbientMix(mixId,{name});
+    if (!result.success) this._notify('warn','SOUNDSTAGE.SaveFailed',result.error);
     if (this.rendered) this.render();
   }
 
   async _onAmbienceMixDelete() {
     if (!this._canEdit()) return;
     const mixId = this._currentSession()?.layerState?.activeMixId;
-    if (!mixId) return this._notify('warn', 'SOUNDSTAGE.AmbienceNoMix');
+    if (!mixId || !this.element.ownerDocument.defaultView.confirm(this._localize('SOUNDSTAGE.RemoveAmbientMix'))) return;
     const result = await this.soundstage.importManager.deleteAmbientMix(mixId);
-    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.DeleteFailed', result?.error ?? '');
-    else this._notify('info', 'SOUNDSTAGE.AmbienceMixDeleted');
-    if (this.rendered) this.render();
+    if (!result?.success) this._notify('warn','SOUNDSTAGE.DeleteFailed',result?.error);
+    else await this._editAmbience('free',[]);
   }
 
   async _onAmbienceMixSave() {
-    if (!this._canEdit()) return { success: false, error: 'Permission denied' };
-    const layerState = this._currentSession()?.layerState;
-    const mixId = layerState?.activeMixId;
-    if (!mixId) {
-      this._notify('warn', 'SOUNDSTAGE.AmbienceNoMix');
-      return { success: false, error: 'No mix selected' };
-    }
-    const result = await this.soundstage.importManager.saveAmbientMix(mixId, layerState);
-    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
-    else this._notify('info', 'SOUNDSTAGE.AmbienceMixSaved');
+    if (!this._canEdit()) return { success:false, error:'Permission denied' };
+    const mixId = this._currentSession()?.layerState?.activeMixId;
+    if (!mixId) return this._onAmbienceMixCreate('snapshot');
+    const mix = this.soundstage.library.getMix(mixId);
+    if (!mix || !this.element.ownerDocument.defaultView.confirm(this._localize('SOUNDSTAGE.ReplaceAmbient')+' '+mix.name)) return;
+    const snapshot = this._ambientSnapshot();
+    const result = await this.soundstage.importManager.batch(manager => manager.saveAmbientMix(mixId,snapshot))
+      .catch(error => ({success:false,error:error.message}));
+    if (!result?.success) this._notify('warn','SOUNDSTAGE.SaveFailed',result?.error);
+    else this._notify('info','SOUNDSTAGE.AmbienceMixSaved');
     if (this.rendered) this.render();
     return result;
   }
 
   async _onAmbienceLinkToggle(event, layerId, add) {
     if (!this._canEdit() || !layerId) return;
-    const mixId = this._currentSession()?.layerState?.activeMixId;
-    if (!mixId) return this._notify('warn', 'SOUNDSTAGE.AmbienceNoMix');
-    const mix = this.soundstage.library?.getMix?.(mixId);
-    if (!mix) return;
-    const links = { ...(mix.links ?? {}) };
-    if (add) {
-      const transitionMs = Number(this._currentSession()?.layerState?.transitionMs) || 1000;
-      links[layerId] = { layerId, active: false, gain: 1, fadeIn: transitionMs, fadeOut: transitionMs };
-    } else {
-      delete links[layerId];
-    }
-    const result = await this.soundstage.importManager.updateAmbientMix(mixId, { links });
-    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
-    if (this.rendered) this.render();
+    return this._editAmbience(add?'add':'remove',[layerId]);
   }
 
   async _onLibraryToggle() {
     if (!this._canEdit()) return;
     this._libraryOpen = !this._libraryOpen;
+    this._importChannel = this._activeTab;
     this._selectedAssetId = null;
     if (this.rendered) await this.render();
   }
 
   async _onPlayMusic() {
+    if (!this._playingPlaylistId() && this._editPlaylist) {
+      const first = this.soundstage.library.getPlaylistEntries(this._editPlaylist)[0];
+      if (first) return this._onMusicPlayEntry(null, first.id, this._editPlaylist);
+    }
     const result = await this._submit({ type: 'playMusic' });
     if (result?.success === false) this._notify('warn', 'SOUNDSTAGE.MusicFailed', result?.error ?? '');
   }
@@ -2215,25 +2773,28 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
 
   async _onMusicPlaylistChange(playlistId) {
     if (!playlistId) return;
-    const result = await this._submit({ type: 'loadPlaylist', playlistId });
-    if (result?.success === false) this._notify('warn', 'SOUNDSTAGE.MusicFailed', result?.error ?? '');
+    this._editPlaylist = playlistId;
+    if (this.rendered) this._saveLayout();
+    this._musicSearch = '';
     if (this.rendered) this.render();
   }
 
   async _onMusicPlayEntry(event, entryId, playlistId = null) {
     const targetPlaylist = playlistId || this._activeMusicPlaylistId();
     if (!targetPlaylist || !entryId) return;
+    this._failedTrack = null;
     const result = await this._submit({ type: 'playMusicEntry', playlistId: targetPlaylist, entryId });
+    if (result?.error === 'Playback failed' || result?.error === 'Asset not found') {
+      this._failedTrack = entryId;
+      if (this.rendered) this.render();
+    }
     if (result?.success === false) this._notify('warn', 'SOUNDSTAGE.MusicFailed', result?.error ?? '');
   }
 
   async _onMusicEntryAdd(event, assetId) {
     if (!this._canEdit() || !assetId) return { success: false, error: 'Permission denied' };
     const playlistId = this._activeMusicPlaylistId();
-    if (!playlistId) {
-      this._notify('warn', 'SOUNDSTAGE.MusicNoPlaylist');
-      return { success: false, error: 'No playlist selected' };
-    }
+    if (!playlistId) return this._channelImport([], 'music', null, assetId);
     const result = await this.soundstage.importManager.addPlaylistEntry(playlistId, assetId);
     if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
     else this._notify('info', 'SOUNDSTAGE.MusicEntryAdded');
@@ -2285,13 +2846,18 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
   async _onMusicPlaylistCreate() {
     if (!this._canEdit() || !this.element) return;
     const name = this.element.querySelector('[data-ss-music-new]')?.value ?? '';
-    const result = await this.soundstage.importManager.createPlaylist(name);
-    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.SaveFailed', result?.error ?? '');
-    else {
-      this._notify('info', 'SOUNDSTAGE.MusicPlaylistCreated', result.playlist?.name ?? name);
-      await this._submit({ type: 'loadPlaylist', playlistId: result.playlistId });
+    try {
+      const result = await this.soundstage.importManager.batch(manager => manager.createPlaylist(name));
+      this._notify('info', 'SOUNDSTAGE.MusicPlaylistCreated', result.playlist.name);
+      this._editPlaylist = result.playlistId;
+      this._musicSearch = '';
+      if (this.rendered) {
+        this._saveLayout();
+        return this.render({ force: true });
+      }
+    } catch (error) {
+      this._notify('warn', 'SOUNDSTAGE.SaveFailed', error.message);
     }
-    if (this.rendered) this.render();
   }
 
   async _onMusicPlaylistRename() {
@@ -2309,13 +2875,21 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!this._canEdit()) return;
     const playlistId = this._activeMusicPlaylistId();
     if (!playlistId) return this._notify('warn', 'SOUNDSTAGE.MusicNoPlaylist');
-    const result = await this.soundstage.importManager.deletePlaylist(playlistId);
-    if (!result?.success) this._notify('warn', 'SOUNDSTAGE.DeleteFailed', result?.error ?? '');
-    else {
-      this._notify('info', 'SOUNDSTAGE.MusicPlaylistDeleted');
-      await this._submit({ type: 'unloadMusic' });
+    const playing = playlistId === this._playingPlaylistId();
+    if (!this.element.ownerDocument.defaultView.confirm(this._localize(playing ? 'SOUNDSTAGE.StopDelete' : 'SOUNDSTAGE.DeletePlaylist'))) return;
+    try {
+      await this.soundstage.importManager.batch(manager => manager.deletePlaylist(playlistId));
+    } catch (error) {
+      return this._notify('warn', 'SOUNDSTAGE.DeleteFailed', error.message);
     }
-    if (this.rendered) this.render();
+    this._notify('info', 'SOUNDSTAGE.MusicPlaylistDeleted');
+    const lists = this.soundstage.worldStore.getCatalog().playlists;
+    this._editPlaylist = lists[this._playingPlaylistId()]?.id
+      ?? Object.values(lists).sort((a, b) => a.name.localeCompare(b.name))[0]?.id ?? null;
+    this._musicSearch = '';
+    if (this.rendered) this._saveLayout();
+    if (playing) await this._submit({ type: 'unloadMusic' });
+    if (this.rendered) return this.render({ force: true });
   }
 
   async _onMusicImportNative() {
@@ -2332,7 +2906,8 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       this._notify('warn', 'SOUNDSTAGE.MusicImportFailed', result?.error ?? '');
     } else {
       this._notify('info', 'SOUNDSTAGE.MusicImported');
-      if (result.assetId) await this._submit({ type: 'loadPlaylist', playlistId: result.assetId });
+      if (result.assetId) this._editPlaylist = result.assetId;
+      if (this.rendered) this._saveLayout();
     }
     if (this.rendered) this.render();
   }
@@ -2351,6 +2926,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
 
   async close(options = {}) {
     if (this.rendered) this._saveLayout();
+    clearInterval(this._musicClock);
     await super.close(options);
     if (this._unsubscribe) {
       this._unsubscribe();

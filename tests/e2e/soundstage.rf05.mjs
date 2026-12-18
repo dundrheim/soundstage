@@ -287,7 +287,7 @@ try {
       const item = document.querySelector(`.ss-sfx-item[data-button-id="${id}"]`);
       return {
         instances: item?.dataset.instances,
-        stateText: item?.querySelector(".ss-sfx-state")?.textContent ?? "",
+        stateText: item?.querySelector(".ss-fx-mark")?.textContent ?? "",
         playingClass: item?.querySelector(".ss-sfx-btn")?.classList.contains("playing") ?? false
       };
     }, { id: fixtures.alpha.buttonId });
@@ -296,19 +296,19 @@ try {
     assert.equal(tile.playingClass, true);
 
     // Per-button stop must now be collective across clients.
-    await gm.page.locator(`.ss-sfx-stop[data-button-id="${fixtures.alpha.buttonId}"]`).click();
+    await gm.page.locator(`.ss-sfx-btn[data-button-id="${fixtures.alpha.buttonId}"]`).click({button:"right"});
+    await gm.page.locator("[data-sfx-menu] [data-action=sfxStop]").click();
     await gm.page.waitForFunction(() => globalThis.Soundstage.sfxManager.getActiveVoices().length === 0);
     await player.page.waitForFunction(() => globalThis.Soundstage.sfxManager.getActiveVoices().length === 0);
     return { ...state, tile, collectiveStop: { gm: 0, player: 0 } };
   });
 
   await step("open organization controls and create organization group", async () => {
-    await gm.page.locator(".ss-organization summary").click();
-    await gm.page.waitForFunction(() => document.querySelectorAll("#soundstage-console .ss-sfx-edit-btn").length >= 2);
+    await gm.page.locator("[popovertarget=ss-fx-add]").click();
     const draggable = await gm.page.locator('#soundstage-console .ss-sfx-item[draggable="true"]').count();
     assert.ok(draggable >= 2, `expected draggable tiles, got ${draggable}`);
 
-    await setInputValue(gm.page, "#soundstage-console [data-ss-group-name]", "RF05 Combat", "input");
+    gm.page.once("dialog", d=>d.accept("RF05 Combat"));
     await gm.page.locator('#soundstage-console [data-action="groupCreate"]').click();
     await waitCatalog(gm.page, () => Object.values(game.settings.get("soundstage", "catalog")?.soundboards?.default?.groups ?? {}).some((g) => g.name === "RF05 Combat"));
     const groupId = await gm.page.evaluate(() => Object.values(game.settings.get("soundstage", "catalog").soundboards.default.groups).find((g) => g.name === "RF05 Combat")?.id ?? null);
@@ -319,7 +319,8 @@ try {
 
   await step("personalize button name/icon/image/color/group/tags and propagate to player catalog", async () => {
     const alpha = fixtures.alpha;
-    await gm.page.locator(`#soundstage-console .ss-sfx-edit-btn[data-button-id="${alpha.buttonId}"]`).click();
+    await gm.page.locator(`.ss-sfx-btn[data-button-id="${alpha.buttonId}"]`).click({button:"right"});
+    await gm.page.locator("[data-sfx-menu] [data-field=label]").click();
     await gm.page.waitForFunction(({ id }) => Boolean(document.querySelector("#soundstage-console [data-inspector]")) && globalThis.Soundstage.consoleUI._selectedButtonId === id, { id: alpha.buttonId });
 
     const fixtureConfig = FIXTURES.find((f) => f.key === "alpha");
@@ -391,8 +392,10 @@ try {
     const previewTilePlaying = await gm.page.locator("#soundstage-console .ss-sfx-btn.playing").count();
     assert.equal(previewTilePlaying, 0, "preview must not look like collective playback");
     await ensureLibraryOpen(gm.page, false);
-    await gm.page.locator(`#soundstage-console .ss-sfx-edit-btn[data-button-id="${alpha.buttonId}"]`).click();
-    await gm.page.locator(`#soundstage-console [data-action="sfxPreview"][data-button-id="${alpha.buttonId}"]`).first().click();
+    await gm.page.locator(`.ss-sfx-btn[data-button-id="${alpha.buttonId}"]`).click({button:"right"});
+    await gm.page.locator("[data-sfx-menu] [data-field=label]").click();
+    await gm.page.locator("[data-inspector] [data-action=sfxPreview]").click();
+    await gm.page.keyboard.press("Escape");
     await gm.page.waitForFunction(({ id }) => globalThis.Soundstage.sfxManager.getActiveVoices().some((v) => v.origin === "preview" && v.buttonId === id && globalThis.Soundstage.audioEngine.getVoice(v.instanceId)?.state === "playing"), { id: alpha.buttonId });
     const exclusive = await snapshot(gm.page);
     assert.equal(exclusive.previewVoices, 1, "only one preview voice may exist");
@@ -415,7 +418,8 @@ try {
   await step("favorites and favorites-only filters for buttons and library assets", async () => {
     const alpha = fixtures.alpha;
     const beta = fixtures.beta;
-    await gm.page.locator(`#soundstage-console .ss-sfx-fav[data-button-id="${alpha.buttonId}"]`).click();
+    await gm.page.locator(`.ss-sfx-btn[data-button-id="${alpha.buttonId}"]`).click({button:"right"});
+    await gm.page.locator("[data-sfx-menu] [data-action=sfxFavorite]").click();
     await waitCatalog(gm.page, ({ id }) => (game.settings.get("soundstage", "sfxFavorites") ?? []).includes(id), { id: alpha.buttonId });
     await ensureLibraryOpen(gm.page, true);
     await gm.page.locator(`#soundstage-console [data-action="assetFavorite"][data-asset-id="${beta.assetId}"]`).click();
@@ -427,8 +431,8 @@ try {
       return items.length === 1 && items[0].dataset.buttonId === id;
     }, { id: alpha.buttonId });
     const favButtonState = await gm.page.evaluate(({ id }) => ({
-      active: document.querySelector(`.ss-sfx-fav[data-button-id="${id}"]`)?.classList.contains("active") ?? false,
-      pressed: document.querySelector(`.ss-sfx-fav[data-button-id="${id}"]`)?.getAttribute("aria-pressed") ?? null
+      active: document.querySelector(`.ss-sfx-item[data-button-id="${id}"]`)?.dataset.favorite === "true",
+      pressed: document.querySelector(`.ss-sfx-item[data-button-id="${id}"]`)?.dataset.favorite ?? null
     }), { id: alpha.buttonId });
     assert.equal(favButtonState.active, true);
     assert.equal(favButtonState.pressed, "true");
@@ -459,22 +463,20 @@ try {
     const alpha = fixtures.alpha;
     const fixtureConfig = FIXTURES.find((f) => f.key === "alpha");
 
-    await setInputValue(gm.page, "#soundstage-console [data-ss-button-search]", "RF05 Alpha", "change");
+    await setInputValue(gm.page, "#soundstage-console [data-ss-button-search]", "RF05 Alpha", "input");
     await gm.page.waitForFunction(({ id }) => {
       const items = [...document.querySelectorAll("#soundstage-console .ss-sfx-item")];
       return items.length === 1 && items[0].dataset.buttonId === id;
     }, { id: alpha.buttonId });
-    await setInputValue(gm.page, "#soundstage-console [data-ss-button-search]", "", "change");
+    await setInputValue(gm.page, "#soundstage-console [data-ss-button-search]", "", "input");
     await gm.page.waitForFunction(() => document.querySelectorAll("#soundstage-console .ss-sfx-item").length >= 2);
 
-    await setSelectValue(gm.page, "#soundstage-console [data-ss-group-filter]", fixtures.groupId, "change");
-    await gm.page.waitForFunction(({ id }) => {
-      const items = [...document.querySelectorAll("#soundstage-console .ss-sfx-item")];
-      return items.length === 1 && items[0].dataset.buttonId === id;
-    }, { id: alpha.buttonId });
-    await setSelectValue(gm.page, "#soundstage-console [data-ss-group-filter]", "", "change");
-    await gm.page.waitForFunction(() => document.querySelectorAll("#soundstage-console .ss-sfx-item").length >= 2);
-
+    const group = gm.page.locator('.ss-fx-group[data-group-id="'+fixtures.groupId+'"]');
+    const effect = group.locator('.ss-sfx-item[data-button-id="'+alpha.buttonId+'"]');
+    await group.locator('.ss-fx-toggle').click();
+    assert.equal(await effect.isVisible(),false);
+    await group.locator('.ss-fx-toggle').click();
+    assert.equal(await effect.isVisible(),true);
     await ensureLibraryOpen(gm.page, true);
     await setSelectValue(gm.page, "#soundstage-console [data-ss-tag-filter]", "combat", "change");
     await gm.page.waitForFunction(({ assetId }) => {
@@ -511,7 +513,8 @@ try {
     assert.deepEqual(domOrder.slice(0, 2), [secondId, firstId]);
 
     // Keyboard-accessible alternative: select the first button and move it later.
-    await gm.page.locator(`#soundstage-console .ss-sfx-edit-btn[data-button-id="${secondId}"]`).click();
+    await gm.page.locator(`.ss-sfx-btn[data-button-id="${secondId}"]`).click({button:"right"});
+    await gm.page.locator("[data-sfx-menu] [data-field=label]").click();
     await gm.page.waitForFunction(({ id }) => globalThis.Soundstage.consoleUI._selectedButtonId === id && Boolean(document.querySelector("#soundstage-console [data-inspector]")), { id: secondId });
     await gm.page.locator('#soundstage-console [data-action="sfxMove"][data-direction="down"]').click();
     await waitCatalog(gm.page, ({ secondId, firstId }) => {
@@ -546,8 +549,10 @@ try {
     assert.equal(stillReferenced, true);
 
     await ensureLibraryOpen(gm.page, false);
-    await gm.page.locator(`#soundstage-console .ss-sfx-edit-btn[data-button-id="${beta.buttonId}"]`).click();
+    await gm.page.locator(`.ss-sfx-btn[data-button-id="${beta.buttonId}"]`).click({button:"right"});
+    await gm.page.locator("[data-sfx-menu] [data-field=label]").click();
     await gm.page.waitForFunction(({ id }) => globalThis.Soundstage.consoleUI._selectedButtonId === id && Boolean(document.querySelector("#soundstage-console [data-inspector]")), { id: beta.buttonId });
+    gm.page.once("dialog", d=>d.accept());
     await gm.page.locator('#soundstage-console [data-inspector] [data-action="sfxDelete"]').click();
     await waitCatalog(gm.page, ({ buttonId, assetId }) => {
       const c = game.settings.get("soundstage", "catalog");
@@ -615,7 +620,7 @@ try {
         domLabel: item?.querySelector(".ss-sfx-name")?.textContent ?? "",
         domImage: item?.querySelector("img.ss-sfx-image")?.getAttribute("src") ?? null,
         domAccent: item?.style.getPropertyValue("--ss-btn-color") ?? "",
-        domFavorite: item?.querySelector(".ss-sfx-fav")?.classList.contains("active") ?? false
+        domFavorite: item?.dataset.favorite === "true"
       };
     }, { id: alpha.buttonId, assetId: alpha.assetId });
     const fixtureConfig = FIXTURES.find((f) => f.key === "alpha");
@@ -643,11 +648,13 @@ try {
     await gm.page.locator(`.ss-sfx-item[data-button-id="${alpha.buttonId}"] .ss-sfx-btn`).click();
     await gm.page.waitForFunction(({ id }) => (globalThis.Soundstage.sfxManager.getActiveVoices().filter((v) => v.buttonId === id && v.origin === "collective" && globalThis.Soundstage.audioEngine.getVoice(v.instanceId)?.state === "playing").length >= 2), { id: alpha.buttonId });
     await shot(gm.page, "rf10-operation-900x600.png");
-    await gm.page.locator(`.ss-sfx-stop[data-button-id="${alpha.buttonId}"]`).click();
+    await gm.page.locator(`.ss-sfx-btn[data-button-id="${alpha.buttonId}"]`).click({button:"right"});
+    await gm.page.locator("[data-sfx-menu] [data-action=sfxStop]").click();
     await gm.page.waitForFunction(() => globalThis.Soundstage.sfxManager.getActiveVoices().length === 0);
 
     // Edit screenshot with Inspector + library open.
-    await gm.page.locator(`#soundstage-console .ss-sfx-edit-btn[data-button-id="${alpha.buttonId}"]`).click();
+    await gm.page.locator(`.ss-sfx-btn[data-button-id="${alpha.buttonId}"]`).click({button:"right"});
+    await gm.page.locator("[data-sfx-menu] [data-field=label]").click();
     await gm.page.waitForFunction(({ id }) => globalThis.Soundstage.consoleUI._selectedButtonId === id && Boolean(document.querySelector("#soundstage-console [data-inspector]")), { id: alpha.buttonId });
     await setConsoleSize(gm.page, 900, 600);
     await shot(gm.page, "rf10-edit-inspector-900x600.png");

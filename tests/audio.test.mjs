@@ -125,3 +125,14 @@ test("setBaseGain with fadeMs uses Sound#fade on the composed volume", async () 
   assert.equal(voice.sound._fades[0].volume, 0.25);
   assert.equal(voice.baseGain, 0.25);
 });
+
+test("resolved load failure or silent play cannot report a playing voice", async () => {
+  installFakeFoundry();
+  const engine = new AudioEngine();
+  for (const phase of ["load", "play"]) {
+    const voice = await engine.createVoice({ locator: "sounds/test.ogg" });
+    voice.sound[phase] = async function () { this.failed = phase === "load"; return this; };
+    assert.equal(await engine.play(voice.instanceId), false);
+    assert.equal(voice.sound.playing, false);
+  }
+});

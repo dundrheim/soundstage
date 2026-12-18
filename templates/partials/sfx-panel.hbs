@@ -1,12 +1,17 @@
-<div class="ss-workhead">
-  <h2 class="ss-workhead-title sfx"><i class="fa-solid fa-bolt" aria-hidden="true"></i> {{localize "SOUNDSTAGE.Soundboard"}}</h2>
-  {{#if activeVoicesLabel}}<span class="ss-chip">{{activeVoicesLabel}}</span>{{/if}}
-</div>
-{{#if showGridEdit}}
-<details class="ss-organization" {{#if organizationOpen}}open{{/if}}>
-<summary>{{localize "SOUNDSTAGE.Organize"}}</summary>
-<div class="ss-edit-bar">
-  <span class="ss-edit-label">{{localize "SOUNDSTAGE.EditGrid"}}</span>
+<div class="ss-listbar ss-fx-toolbar">
+  <input type="search" data-ss-button-search value="{{buttonSearch}}" placeholder="{{localize "SOUNDSTAGE.SearchSfx"}}" aria-label="{{localize "SOUNDSTAGE.SearchSfx"}}">
+  <button type="button" class="ss-icon-btn" data-action="sfxFavoriteFilter" aria-pressed="{{buttonFavoritesOnly}}" title="{{localize "SOUNDSTAGE.Favorites"}}"><i class="fa-regular fa-star"></i></button>
+  {{#if showGridEdit}}
+  <button type="button" class="ss-icon-btn" popovertarget="ss-fx-add" title="{{localize "SOUNDSTAGE.QuickAdd"}}"><i class="fa-solid fa-plus"></i></button>
+  <div popover class="ss-panel ss-fx-popup" id="ss-fx-add">
+    <button type="button" class="ss-btn" data-fx-files>{{localize "SOUNDSTAGE.Import"}}</button>
+    <label class="ss-btn">{{localize "SOUNDSTAGE.ImportFolder"}}<input type="file" multiple webkitdirectory data-quick-file hidden></label>
+    <button type="button" class="ss-btn" data-quick-url>URL</button>
+    <button type="button" class="ss-btn" data-action="groupCreate">{{localize "SOUNDSTAGE.NewGroup"}}</button>
+  </div>
+  {{/if}}
+  <button type="button" class="ss-icon-btn" popovertarget="ss-fx-settings" title="{{localize "SOUNDSTAGE.EditGrid"}}"><i class="fa-solid fa-gear"></i></button>
+  <div popover class="ss-panel ss-fx-popup" id="ss-fx-settings">
   <label class="ss-field">
     <span>{{localize "SOUNDSTAGE.GridColumns"}}</span>
     <select data-ss-grid-columns>
@@ -19,65 +24,61 @@
       {{#each tileOptions}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
     </select>
   </label>
-  <label class="ss-field">
-    <span>{{localize "SOUNDSTAGE.SearchSfx"}}</span>
-    <input type="search" class="ss-search ss-search-compact" value="{{buttonSearch}}" data-ss-button-search placeholder="{{localize "SOUNDSTAGE.SearchSfx"}}" aria-label="{{localize "SOUNDSTAGE.SearchSfx"}}">
-  </label>
-  <label class="ss-field">
-    <span>{{localize "SOUNDSTAGE.Group"}}</span>
-    <select data-ss-group-filter>
-      {{#each buttonGroupOptions}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}
-    </select>
-  </label>
-  <button type="button" class="ss-btn ss-btn-small {{#if buttonFavoritesOnly}}active{{/if}}" data-action="sfxFavoriteFilter" aria-pressed="{{#if buttonFavoritesOnly}}true{{else}}false{{/if}}"><i class="fa-solid fa-star" aria-hidden="true"></i> {{localize "SOUNDSTAGE.Favorites"}}</button>
-  <label class="ss-field">
-    <span>{{localize "SOUNDSTAGE.NewGroup"}}</span>
-    <input type="text" class="ss-search ss-search-compact" data-ss-group-name maxlength="40" placeholder="{{localize "SOUNDSTAGE.GroupName"}}">
-  </label>
-  <button type="button" class="ss-btn ss-btn-small" data-action="groupCreate"><i class="fa-solid fa-plus" aria-hidden="true"></i> {{localize "SOUNDSTAGE.AddGroup"}}</button>
-</div>
-{{#if buttonGroups.length}}
-<div class="ss-group-manager" data-group-manager>
-  <span class="ss-edit-label">{{localize "SOUNDSTAGE.ManageGroups"}}</span>
-  {{#each buttonGroups}}
-  <span class="ss-group-row" data-group-id="{{id}}">
-    <input type="text" class="ss-search ss-search-compact" data-ss-group-rename-input data-group-id="{{id}}" value="{{name}}" maxlength="40" aria-label="{{localize "SOUNDSTAGE.GroupName"}}">
-    <button type="button" class="ss-icon-btn" data-action="groupRename" data-group-id="{{id}}" title="{{localize "SOUNDSTAGE.RenameGroup"}}" aria-label="{{localize "SOUNDSTAGE.RenameGroup"}}"><i class="fa-solid fa-check" aria-hidden="true"></i></button>
-    <button type="button" class="ss-icon-btn ss-btn-danger" data-action="groupDelete" data-group-id="{{id}}" title="{{localize "SOUNDSTAGE.DeleteGroup"}}" aria-label="{{localize "SOUNDSTAGE.DeleteGroup"}}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
-  </span>
-  {{/each}}
-</div>
-{{/if}}
-</details>
-<div class="ss-sfx-menu ss-panel" popover="auto" data-sfx-menu>
-  <button type="button" class="ss-btn" data-action="sfxSelect" data-field="label">{{localize "SOUNDSTAGE.Rename"}}</button>
-  <button type="button" class="ss-btn" data-action="sfxSelect" data-field="icon">{{localize "SOUNDSTAGE.ChangeIcon"}}</button>
-  <button type="button" class="ss-btn ss-btn-danger" data-action="sfxDelete">{{localize "SOUNDSTAGE.DeleteButton"}}</button>
-</div>
-{{#if showInspector}}
-{{> "modules/soundstage/templates/partials/sfx-inspector.hbs"}}
-{{/if}}
-{{/if}}
-<div class="ss-content">
-  <div class="ss-sfx-grid cols-{{gridColumns}} tile-{{tileSize}}">
-    {{#each sfxButtons}}
-    <div class="ss-sfx-item {{#if playing}}playing{{/if}} {{#if selected}}selected{{/if}}" data-button-id="{{id}}" data-instances="{{instances}}" style="--ss-btn-color: {{accent}}" {{#if @root.showGridEdit}}draggable="true"{{/if}}>
-      {{#if @root.showGridEdit}}
-      <button type="button" class="ss-sfx-edit-btn" data-action="sfxSelect" data-button-id="{{id}}" title="{{localize "SOUNDSTAGE.Edit"}}" aria-label="{{localize "SOUNDSTAGE.Edit"}}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
-      {{/if}}
-      <button type="button" class="ss-sfx-fav {{#if favorite}}active{{/if}}" data-action="sfxFavorite" data-button-id="{{id}}" aria-pressed="{{#if favorite}}true{{else}}false{{/if}}" title="{{localize "SOUNDSTAGE.Favorite"}}" aria-label="{{localize "SOUNDSTAGE.Favorite"}}"><i class="fa-solid fa-star" aria-hidden="true"></i></button>
-      <button type="button" class="ss-sfx-btn {{#if playing}}playing{{/if}}" data-action="sfxTrigger" data-button-id="{{id}}">
-        {{#if image}}<img class="ss-sfx-image" src="{{image}}" alt="" aria-hidden="true">{{else}}<span class="ss-sfx-glyph" aria-hidden="true"><i class="fa-solid {{glyph}}"></i></span>{{/if}}
-        <span class="ss-sfx-name" title="{{label}}">{{label}}</span>
-        {{#if playing}}<span class="ss-sfx-state">{{localize "SOUNDSTAGE.Playing"}}{{#if multiple}} · {{instances}}×{{/if}}</span>{{/if}}
-      </button>
-      <button type="button" class="ss-sfx-stop {{#unless playing}}idle{{/unless}}" data-action="sfxStop" data-button-id="{{id}}" title="{{localize "SOUNDSTAGE.Stop"}}" aria-label="{{localize "SOUNDSTAGE.Stop"}}" {{#unless playing}}tabindex="-1" aria-hidden="true"{{/unless}}><i class="fa-solid fa-stop" aria-hidden="true"></i></button>
-    </div>
-    {{else}}
-    <div class="ss-empty">
-      <i class="fa-solid fa-wave-square ss-empty-icon" aria-hidden="true"></i>
-      <p class="ss-empty-hint">{{#if hasAnyButtons}}{{localize "SOUNDSTAGE.NoSfxMatch"}}{{else}}{{localize "SOUNDSTAGE.NoSfxButtons"}}{{/if}}</p>
-    </div>
-    {{/each}}
+
   </div>
 </div>
+<div class="ss-sfx-menu ss-panel" popover data-sfx-menu>
+  <strong></strong>
+  {{#if showGridEdit}}
+  <button type="button" class="ss-btn" data-action="sfxPreview"><i class="fa-solid fa-headphones"></i>{{localize "SOUNDSTAGE.Preview"}}</button>
+  <button type="button" class="ss-btn" data-action="sfxSelect" data-field="label"><i class="fa-solid fa-pen"></i>{{localize "SOUNDSTAGE.Rename"}}</button>
+  <button type="button" class="ss-btn" data-action="sfxSelect" data-field="icon"><i class="fa-solid fa-icons"></i>{{localize "SOUNDSTAGE.ChangeIcon"}}</button>
+  <button type="button" class="ss-btn" data-action="sfxSelect" data-field="image"><i class="fa-solid fa-image"></i>{{localize "SOUNDSTAGE.ButtonImage"}}</button>
+  <button type="button" class="ss-btn" data-action="sfxSelect" data-field="color"><i class="fa-solid fa-palette"></i>{{localize "SOUNDSTAGE.ButtonColor"}}</button>
+  <button type="button" class="ss-btn" data-action="sfxSelect" data-field="gain"><i class="fa-solid fa-volume-high"></i>{{localize "SOUNDSTAGE.Volume"}}</button>
+  <button type="button" class="ss-btn" data-action="sfxSelect" data-field="group"><i class="fa-solid fa-folder"></i>{{localize "SOUNDSTAGE.Group"}}</button>
+  <button type="button" class="ss-btn" data-action="sfxDuplicate"><i class="fa-solid fa-copy"></i>{{localize "SOUNDSTAGE.DuplicateTracks"}}</button>
+  {{/if}}
+  <button type="button" class="ss-btn" data-action="sfxFavorite"><i class="fa-regular fa-star"></i>{{localize "SOUNDSTAGE.Favorite"}}</button>
+  <button type="button" class="ss-btn ss-sfx-halt" data-action="sfxStop"><i class="fa-solid fa-stop"></i>{{localize "SOUNDSTAGE.Stop"}}</button>
+  {{#if showGridEdit}}
+  <button type="button" class="ss-btn ss-btn-danger" data-action="sfxDelete"><i class="fa-solid fa-trash"></i>{{localize "SOUNDSTAGE.DeleteButton"}}</button>
+  {{/if}}
+</div>
+{{#if showInspector}}{{> "modules/soundstage/templates/partials/sfx-inspector.hbs"}}{{/if}}
+<div class="soundstage-channel-items" data-fx-board>
+  {{#each sfxSections}}
+  <section class="ss-fx-group" data-group-id="{{id}}">
+    <div class="ss-listbar" {{#if id}}{{#if @root.showGridEdit}}draggable="true"{{/if}}{{/if}}>
+      <button type="button" class="ss-fx-toggle" aria-expanded="{{expanded}}"><i class="fa-solid fa-chevron-{{#if expanded}}down{{else}}right{{/if}}"></i>{{name}} <small>{{items.length}}</small></button>
+      {{#if @root.showGridEdit}}
+      <button type="button" class="ss-icon-btn" popovertarget="ss-fx-group-{{@index}}" title="{{name}}"><i class="fa-solid fa-ellipsis"></i></button>
+      <div popover class="ss-panel ss-fx-popup" id="ss-fx-group-{{@index}}">
+        <strong>{{name}}</strong>
+        <button type="button" class="ss-btn" data-fx-files>{{localize "SOUNDSTAGE.Import"}}</button>
+        {{#if id}}
+        <button type="button" class="ss-btn" data-action="groupRename" data-group-id="{{id}}">{{localize "SOUNDSTAGE.Rename"}}</button>
+        <button type="button" class="ss-btn ss-btn-danger" data-action="groupDelete" data-group-id="{{id}}">{{localize "SOUNDSTAGE.DeleteGroup"}}</button>
+        {{/if}}
+      </div>
+      {{/if}}
+    </div>
+    <div class="ss-sfx-grid tile-{{@root.tileSize}}" style="--ss-cols:{{@root.gridColumns}}" {{#unless expanded}}hidden{{/unless}}>
+      {{#each items}}
+      <div class="ss-sfx-item {{#if playing}}playing{{/if}}" data-button-id="{{id}}" data-instances="{{instances}}" data-favorite="{{favorite}}" style="--ss-btn-color: {{accent}}" {{#if @root.showGridEdit}}draggable="true"{{/if}}>
+        <button type="button" class="ss-sfx-btn {{#if playing}}playing{{/if}}" data-action="sfxTrigger" data-button-id="{{id}}" aria-haspopup="true" title="{{label}}">
+          {{#if image}}<img class="ss-sfx-image" draggable="false" src="{{image}}" alt="">{{else}}<span class="ss-sfx-glyph"><i class="fa-solid {{glyph}}"></i></span>{{/if}}
+          <span class="ss-sfx-name">{{label}}</span>
+          {{#if unavailable}}<small class="ss-fx-error">{{localize "SOUNDSTAGE.AudioMissing"}}</small>{{/if}}
+          {{#if playing}}<small class="ss-fx-mark" aria-label="{{localize "SOUNDSTAGE.Playing"}}"><i class="fa-solid fa-volume-high"></i>{{#if multiple}}{{instances}}×{{/if}}</small>{{else}}{{#if favorite}}<i class="ss-fx-mark fa-solid fa-star"></i>{{/if}}{{/if}}
+        </button>
+      </div>
+      {{/each}}
+      {{#if @root.showGridEdit}}<button type="button" class="ss-fx-plus" data-fx-files title="{{localize "SOUNDSTAGE.Import"}}"><i class="fa-solid fa-plus"></i></button>{{/if}}
+    </div>
+  </section>
+  {{else}}
+    <div class="ss-empty">{{#if hasAnyButtons}}{{localize "SOUNDSTAGE.NoSfxMatch"}}{{else}}{{localize "SOUNDSTAGE.NoSfxButtons"}}{{/if}}</div>
+  {{/each}}
+</div>
+{{#if showGridEdit}}<button type="button" class="ss-fx-drop" data-fx-files><i class="fa-solid fa-wave-square"></i> {{localize "SOUNDSTAGE.DropEffects"}}</button>{{/if}}

@@ -389,7 +389,8 @@ try {
   });
 
   await step("stop SFX via per-button stop", async () => {
-    await page.locator(`#soundstage-console .ss-sfx-stop[data-button-id="${longButton.buttonId}"]`).click();
+    await btn.click({button:"right"});
+    await page.locator('[data-sfx-menu] [data-action=sfxStop]').click();
     await waitVoicesZero();
     const state = await page.evaluate(() => ({
       voices: globalThis.Soundstage.audioEngine.getActiveVoices().length,

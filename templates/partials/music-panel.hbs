@@ -1,97 +1,121 @@
-<div class="ss-workhead">
-  <h2 class="ss-workhead-title music"><i class="fa-solid fa-music" aria-hidden="true"></i> {{localize "SOUNDSTAGE.TabMusic"}}</h2>
-  {{#if musicCurrentLabel}}<span class="ss-chip music">{{musicCurrentLabel}}</span>{{/if}}
-</div>
-<div class="ss-music-toolbar">
-  <label class="ss-field">
-    <span>{{localize "SOUNDSTAGE.Playlist"}}</span>
-    <select class="ss-music-playlist-select" data-action="musicPlaylistChange" aria-label="{{localize "SOUNDSTAGE.Playlist"}}">
-      <option value="" disabled {{#unless musicPlaylistId}}selected{{/unless}}>{{localize "SOUNDSTAGE.PlaylistNone"}}</option>
-      {{#each musicPlaylists}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}} ({{entryCount}})</option>{{/each}}
-    </select>
-  </label>
+<section class="ss-player">
+  <div class="ss-now"><i class="fa-solid fa-music"></i><div>
+    {{#if musicCurrentLabel}}<button type="button" data-return-list title="{{musicCurrentLabel}}">{{musicCurrentLabel}}</button>{{else}}{{localize "SOUNDSTAGE.Stopped"}}{{/if}}
+    <small>{{playingListName}}{{#if musicPaused}} · {{localize "SOUNDSTAGE.Paused"}}{{/if}}</small>
+  </div></div>
   <div class="ss-music-transport" role="group" aria-label="{{localize "SOUNDSTAGE.MusicTransport"}}">
+    <button type="button" class="ss-icon-btn" data-action="shuffle" aria-pressed="{{musicShuffle}}" title="{{localize "SOUNDSTAGE.Shuffle"}}"><i class="fa-solid fa-shuffle"></i></button>
     <button type="button" class="ss-icon-btn" data-action="previous" title="{{localize "SOUNDSTAGE.PreviousTrack"}}" aria-label="{{localize "SOUNDSTAGE.PreviousTrack"}}"><i class="fa-solid fa-backward-step" aria-hidden="true"></i></button>
     {{#if musicPlaying}}
     <button type="button" class="ss-icon-btn ss-music-play active" data-action="pause" title="{{localize "SOUNDSTAGE.Pause"}}" aria-label="{{localize "SOUNDSTAGE.Pause"}}"><i class="fa-solid fa-pause" aria-hidden="true"></i></button>
     {{else}}
     <button type="button" class="ss-icon-btn ss-music-play" data-action="play" title="{{localize "SOUNDSTAGE.Play"}}" aria-label="{{localize "SOUNDSTAGE.Play"}}"><i class="fa-solid fa-play" aria-hidden="true"></i></button>
     {{/if}}
-    <button type="button" class="ss-icon-btn" data-action="stop" title="{{localize "SOUNDSTAGE.Stop"}}" aria-label="{{localize "SOUNDSTAGE.Stop"}}"><i class="fa-solid fa-stop" aria-hidden="true"></i></button>
     <button type="button" class="ss-icon-btn" data-action="next" title="{{localize "SOUNDSTAGE.NextTrack"}}" aria-label="{{localize "SOUNDSTAGE.NextTrack"}}"><i class="fa-solid fa-forward-step" aria-hidden="true"></i></button>
-    <button type="button" class="ss-btn ss-btn-small {{#if musicShuffle}}active{{/if}}" data-action="shuffle" aria-pressed="{{#if musicShuffle}}true{{else}}false{{/if}}"><i class="fa-solid fa-shuffle" aria-hidden="true"></i> {{localize "SOUNDSTAGE.Shuffle"}}</button>
-    <button type="button" class="ss-btn ss-btn-small" data-action="repeat"><i class="fa-solid fa-repeat" aria-hidden="true"></i> {{musicRepeatLabel}}</button>
+    <button type="button" class="ss-icon-btn" data-action="repeat" aria-pressed="{{repeatActive}}" title="{{musicRepeatLabel}}"><i class="fa-solid fa-repeat"></i>{{#if repeatOne}}1{{/if}}</button>
+    <button type="button" class="ss-icon-btn" data-action="stop" title="{{localize "SOUNDSTAGE.Stop"}}" aria-label="{{localize "SOUNDSTAGE.Stop"}}"><i class="fa-solid fa-stop" aria-hidden="true"></i></button>
   </div>
-  <span class="ss-music-state music-{{musicState}}">
-    {{#if musicPlaying}}<i class="fa-solid fa-volume-high" aria-hidden="true"></i> {{localize "SOUNDSTAGE.Playing"}}
-    {{else if musicPaused}}<i class="fa-solid fa-pause" aria-hidden="true"></i> {{localize "SOUNDSTAGE.Paused"}}
-    {{else}}<i class="fa-solid fa-stop" aria-hidden="true"></i> {{localize "SOUNDSTAGE.Stopped"}}{{/if}}
-  </span>
-</div>
 <div class="ss-music-seek">
   <span class="ss-music-time">{{musicTimeText}}</span>
-  <input type="range" class="ss-music-seek-slider" min="0" max="{{#if musicDuration}}{{musicDuration}}{{else}}1{{/if}}" step="1" value="{{musicPosition}}" style="--ss-fill: {{musicProgress}}%" data-action="seek" aria-label="{{localize "SOUNDSTAGE.Seek"}}" {{#unless musicDuration}}disabled{{/unless}}>
+  <input type="range" class="ss-fader ss-music-seek-slider" min="0" max="{{#if musicDuration}}{{musicDuration}}{{else}}1{{/if}}" step="1" value="{{musicPosition}}" style="--ss-fill: {{musicProgress}}%" data-action="seek" aria-label="{{localize "SOUNDSTAGE.Seek"}}" {{#unless musicDuration}}disabled{{/unless}}>
   <span class="ss-music-time">{{musicDurationText}}</span>
 </div>
-{{#if showGridEdit}}
-<div class="ss-edit-bar ss-music-edit-bar">
-  <label class="ss-field">
-    <span>{{localize "SOUNDSTAGE.NewPlaylist"}}</span>
-    <input type="text" class="ss-search ss-search-compact" data-ss-music-new maxlength="80" placeholder="{{localize "SOUNDSTAGE.PlaylistName"}}">
-  </label>
-  <button type="button" class="ss-btn ss-btn-small" data-action="musicPlaylistCreate"><i class="fa-solid fa-plus" aria-hidden="true"></i> {{localize "SOUNDSTAGE.AddPlaylist"}}</button>
-  {{#if selectedMusicPlaylist}}
-  <label class="ss-field">
-    <span>{{localize "SOUNDSTAGE.PlaylistName"}}</span>
-    <input type="text" class="ss-search ss-search-compact" data-ss-music-name value="{{selectedMusicPlaylist.name}}" maxlength="80">
-  </label>
-  <button type="button" class="ss-btn ss-btn-small" data-action="musicPlaylistRename" title="{{localize "SOUNDSTAGE.RenamePlaylist"}}" aria-label="{{localize "SOUNDSTAGE.RenamePlaylist"}}"><i class="fa-solid fa-check" aria-hidden="true"></i></button>
-  <button type="button" class="ss-btn ss-btn-small ss-btn-danger" data-action="musicPlaylistDelete"><i class="fa-solid fa-trash" aria-hidden="true"></i> {{localize "SOUNDSTAGE.DeletePlaylist"}}</button>
-  {{/if}}
-  {{#if musicNativePlaylists.length}}
-  <label class="ss-field">
-    <span>{{localize "SOUNDSTAGE.NativePlaylist"}}</span>
-    <select data-ss-music-native aria-label="{{localize "SOUNDSTAGE.NativePlaylist"}}">
-      {{#each musicNativePlaylists}}<option value="{{id}}">{{name}}</option>{{/each}}
+</section>
+<div class="ss-listbar">
+    <i class="fa-solid fa-list-ul" aria-hidden="true"></i>
+    <select class="ss-music-playlist-select" data-action="musicPlaylistChange" aria-label="{{localize "SOUNDSTAGE.Playlist"}}">
+      <option value="" disabled {{#unless musicPlaylistId}}selected{{/unless}}>{{localize "SOUNDSTAGE.PlaylistNone"}}</option>
+      {{#each musicPlaylists}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}} ({{entryCount}})</option>{{/each}}
     </select>
-  </label>
-  <button type="button" class="ss-btn ss-btn-small" data-action="musicImportNative"><i class="fa-solid fa-file-import" aria-hidden="true"></i> {{localize "SOUNDSTAGE.ImportPlaylist"}}</button>
-  {{/if}}
-</div>
+{{#if manyLists}}<button type="button" class="ss-icon-btn" popovertarget="ss-find-list" title="{{localize "SOUNDSTAGE.SearchLists"}}"><i class="fa-solid fa-search"></i></button>
+<div class="ss-panel ss-music-popup" id="ss-find-list" popover>
+<input type="search" data-list-search autofocus placeholder="{{localize "SOUNDSTAGE.SearchLists"}}">
+{{#each musicPlaylists}}<button type="button" class="ss-btn" data-pick-list="{{id}}">{{name}}</button>{{/each}}</div>{{/if}}
+{{#if showGridEdit}}
+  <button type="button" class="ss-icon-btn" popovertarget="ss-new-list" title="{{localize "SOUNDSTAGE.NewPlaylist"}}"><i class="fa-solid fa-plus"></i></button>
+  <div class="ss-panel ss-music-popup" popover id="ss-new-list"><label>
+      <span>{{localize "SOUNDSTAGE.NewPlaylist"}}</span>
+      <input type="text" class="ss-search ss-search-compact" data-ss-music-new maxlength="80" placeholder="{{localize "SOUNDSTAGE.PlaylistName"}}">
+    </label>
+    <button type="button" class="ss-btn ss-btn-small" data-action="musicPlaylistCreate"><i class="fa-solid fa-plus" aria-hidden="true"></i> {{localize "SOUNDSTAGE.AddPlaylist"}}</button>
+  </div>
+  <button type="button" class="ss-icon-btn" popovertarget="ss-list-options" title="{{localize "SOUNDSTAGE.ManagePlaylists"}}"><i class="fa-solid fa-ellipsis"></i></button>
+  <div class="ss-panel ss-music-popup" popover id="ss-list-options" data-channel-editor="music">
+    {{#if selectedMusicPlaylist}}
+    <label class="ss-field">
+      <span>{{localize "SOUNDSTAGE.PlaylistName"}}</span>
+      <input type="text" class="ss-search ss-search-compact" data-ss-music-name value="{{selectedMusicPlaylist.name}}" maxlength="80">
+    </label>
+    <button type="button" class="ss-btn ss-btn-small" data-action="musicPlaylistRename" title="{{localize "SOUNDSTAGE.RenamePlaylist"}}" aria-label="{{localize "SOUNDSTAGE.RenamePlaylist"}}"><i class="fa-solid fa-check" aria-hidden="true"></i></button>
+    <button type="button" class="ss-btn ss-btn-small ss-btn-danger" data-action="musicPlaylistDelete"><i class="fa-solid fa-trash" aria-hidden="true"></i> {{localize "SOUNDSTAGE.DeletePlaylist"}}</button>
+    {{/if}}
+    {{#if musicNativePlaylists.length}}
+    <label class="ss-field">
+      <span>{{localize "SOUNDSTAGE.NativePlaylist"}}</span>
+      <select data-ss-music-native aria-label="{{localize "SOUNDSTAGE.NativePlaylist"}}">
+        {{#each musicNativePlaylists}}<option value="{{id}}">{{name}}</option>{{/each}}
+      </select>
+    </label>
+    <button type="button" class="ss-btn ss-btn-small" data-action="musicImportNative"><i class="fa-solid fa-file-import" aria-hidden="true"></i> {{localize "SOUNDSTAGE.ImportPlaylist"}}</button>
+    {{/if}}
+  </div>
 {{/if}}
-<div class="ss-music-search-row">
-  <input type="search" class="ss-search ss-search-compact" data-ss-music-search value="{{musicSearch}}" placeholder="{{localize "SOUNDSTAGE.SearchTracks"}}" aria-label="{{localize "SOUNDSTAGE.SearchTracks"}}">
 </div>
-<div class="ss-content ss-music-content">
+<div class="soundstage-channel-items ss-music-content">
   <div class="ss-music-columns">
     <section class="ss-music-tracks">
-      <h3 class="ss-music-section-title">{{localize "SOUNDSTAGE.Tracks"}}</h3>
+      {{#if showGridEdit}}
+      <div data-track-actions hidden><span data-selection-count></span>
+        <select data-track-target aria-label="{{localize "SOUNDSTAGE.Playlist"}}"><option value="">{{localize "SOUNDSTAGE.NewPlaylist"}}</option>
+        {{#each musicPlaylists}}{{#unless selected}}<option value="{{id}}">{{name}}</option>{{/unless}}{{/each}}</select>
+        <button type="button" class="ss-btn" data-track-op="duplicate">{{localize "SOUNDSTAGE.DuplicateTracks"}}</button>
+        <button type="button" class="ss-btn" data-track-op="copy">{{localize "SOUNDSTAGE.CopyTracks"}}</button>
+        <button type="button" class="ss-btn" data-track-op="move">{{localize "SOUNDSTAGE.MoveTracks"}}</button>
+        <button type="button" class="ss-btn" data-track-op="remove">{{localize "SOUNDSTAGE.RemoveTrack"}}</button>
+      </div>{{/if}}
+      <header class="ss-music-section-head">
+        {{#if showGridEdit}}<input type="checkbox" data-all-tracks aria-label="{{localize "SOUNDSTAGE.SelectAllTracks"}}">{{/if}}
+        <h3 class="ss-music-section-title">{{localize "SOUNDSTAGE.Tracks"}}</h3>
+        <input type="search" class="ss-search ss-search-compact" data-ss-music-search value="{{musicSearch}}" placeholder="{{localize "SOUNDSTAGE.SearchTracks"}}" aria-label="{{localize "SOUNDSTAGE.SearchTracks"}}">
+      </header>
       <ul class="ss-music-list">
         {{#each musicEntries}}
-        <li class="ss-music-entry {{#if current}}current{{/if}}" data-entry-id="{{id}}" data-playlist-id="{{playlistId}}" {{#if @root.showGridEdit}}draggable="true"{{/if}}>
-          <span class="ss-music-index">{{index}}</span>
+        <li class="ss-music-entry {{#if current}}current{{/if}}" data-track-search="{{haystack}}" {{#if hidden}}hidden{{/if}} data-entry-id="{{id}}" data-playlist-id="{{playlistId}}" {{#if @root.showGridEdit}}draggable="true"{{/if}}>
+          {{#if @root.showGridEdit}}<input type="checkbox" data-track-check value="{{id}}" aria-label="{{label}}">{{/if}}
+          <button type="button" class="ss-icon-btn ss-music-play-entry" data-action="musicPlayEntry" data-entry-id="{{id}}" data-playlist-id="{{playlistId}}" title="{{localize "SOUNDSTAGE.Play"}}" aria-label="{{localize "SOUNDSTAGE.Play"}}"><i class="fa-solid {{#if current}}fa-volume-high{{else}}fa-play{{/if}}" aria-hidden="true"></i></button>
           <span class="ss-music-entry-info">
             <span class="ss-music-entry-label" title="{{label}}">{{label}}</span>
-            <span class="ss-music-entry-asset">{{assetName}} · {{durationText}}</span>
+            {{#if unavailable}}<small class="ss-unavailable">{{localize "SOUNDSTAGE.AudioMissing"}}</small>{{/if}}
           </span>
-          <button type="button" class="ss-icon-btn ss-music-play-entry" data-action="musicPlayEntry" data-entry-id="{{id}}" data-playlist-id="{{playlistId}}" title="{{localize "SOUNDSTAGE.Play"}}" aria-label="{{localize "SOUNDSTAGE.Play"}}"><i class="fa-solid {{#if current}}fa-volume-high{{else}}fa-play{{/if}}" aria-hidden="true"></i></button>
+          <span class="ss-music-time">{{durationText}}</span>
+{{#unless @root.showGridEdit}}
           <button type="button" class="ss-btn ss-btn-small" data-action="musicEntryQueue" data-entry-id="{{id}}" title="{{localize "SOUNDSTAGE.Enqueue"}}" aria-label="{{localize "SOUNDSTAGE.Enqueue"}}"><i class="fa-solid fa-list-ol" aria-hidden="true"></i></button>
+{{/unless}}
           {{#if @root.showGridEdit}}
-          <button type="button" class="ss-icon-btn" data-action="musicEntryMove" data-direction="up" data-entry-id="{{id}}" {{#unless canMoveUp}}disabled{{/unless}} title="{{localize "SOUNDSTAGE.MoveUp"}}" aria-label="{{localize "SOUNDSTAGE.MoveUp"}}"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
-          <button type="button" class="ss-icon-btn" data-action="musicEntryMove" data-direction="down" data-entry-id="{{id}}" {{#unless canMoveDown}}disabled{{/unless}} title="{{localize "SOUNDSTAGE.MoveDown"}}" aria-label="{{localize "SOUNDSTAGE.MoveDown"}}"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
-          <button type="button" class="ss-icon-btn ss-btn-danger" data-action="musicEntryRemove" data-entry-id="{{id}}" title="{{localize "SOUNDSTAGE.RemoveTrack"}}" aria-label="{{localize "SOUNDSTAGE.RemoveTrack"}}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+          <button type="button" class="ss-icon-btn" popovertarget="ss-track-{{id}}" aria-label="{{localize "SOUNDSTAGE.TrackActions"}}"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>
+          <div class="ss-panel" popover="auto" id="ss-track-{{id}}" data-entry-menu>
+            <button type="button" class="ss-btn" data-action="musicPlayEntry" data-entry-id="{{id}}" data-playlist-id="{{playlistId}}">{{localize "SOUNDSTAGE.Play"}}</button>
+            <button type="button" class="ss-btn" data-action="musicEntryQueue" data-entry-id="{{id}}">{{localize "SOUNDSTAGE.Enqueue"}}</button>
+            <button type="button" class="ss-btn" data-track-rename>{{localize "SOUNDSTAGE.Rename"}}</button>
+            <button type="button" class="ss-btn" data-track-transfer>{{localize "SOUNDSTAGE.Move"}}</button>
+            <button type="button" class="ss-btn" data-duplicate-one>{{localize "SOUNDSTAGE.DuplicateTracks"}}</button>
+            <button type="button" class="ss-btn" data-action="musicEntryMove" data-direction="up" data-entry-id="{{id}}" {{#unless canMoveUp}}disabled{{/unless}} title="{{localize "SOUNDSTAGE.MoveUp"}}" aria-label="{{localize "SOUNDSTAGE.MoveUp"}}"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i> {{localize "SOUNDSTAGE.MoveUp"}}</button>
+            <button type="button" class="ss-btn" data-action="musicEntryMove" data-direction="down" data-entry-id="{{id}}" {{#unless canMoveDown}}disabled{{/unless}} title="{{localize "SOUNDSTAGE.MoveDown"}}" aria-label="{{localize "SOUNDSTAGE.MoveDown"}}"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i> {{localize "SOUNDSTAGE.MoveDown"}}</button>
+            <button type="button" class="ss-btn ss-btn-danger" data-action="musicEntryRemove" data-entry-id="{{id}}" title="{{localize "SOUNDSTAGE.RemoveTrack"}}" aria-label="{{localize "SOUNDSTAGE.RemoveTrack"}}"><i class="fa-solid fa-trash" aria-hidden="true"></i> {{localize "SOUNDSTAGE.RemoveTrack"}}</button>
+          </div>
           {{/if}}
         </li>
         {{else}}
         <li class="ss-empty">
           <i class="fa-solid fa-music ss-empty-icon" aria-hidden="true"></i>
-          <p class="ss-empty-hint">{{#if @root.musicHasPlaylists}}{{localize "SOUNDSTAGE.PlaylistNoTracks"}}{{else}}{{localize "SOUNDSTAGE.MusicEmpty"}}{{/if}}</p>
+          <p class="ss-empty-hint">{{#if @root.selectedMusicPlaylist}}{{localize "SOUNDSTAGE.PlaylistNoTracks"}}{{else}}{{localize "SOUNDSTAGE.MusicEmpty"}}{{/if}}</p>
         </li>
         {{/each}}
+        {{#if musicHasEntries}}<li class="ss-empty ss-no-matches">{{localize "SOUNDSTAGE.NoTrackMatches"}}</li>{{/if}}
       </ul>
+{{#if showGridEdit}}<label class="ss-music-drop"><i class="fa-solid fa-arrow-up-from-bracket"></i>{{localize "SOUNDSTAGE.DropTracks"}}<input type="file" style="display:none" data-quick-file multiple accept="audio/*" hidden></label>{{/if}}
     </section>
-    <section class="ss-music-queue">
-      <header class="ss-music-section-head">
+    <div class="ss-panel ss-music-popup" popover id="ss-queue"><header class="ss-music-section-head">
         <h3 class="ss-music-section-title">{{localize "SOUNDSTAGE.Queue"}}</h3>
         {{#if musicQueue.length}}<button type="button" class="ss-btn ss-btn-small ss-btn-danger" data-action="musicQueueClear"><i class="fa-solid fa-broom" aria-hidden="true"></i> {{localize "SOUNDSTAGE.ClearQueue"}}</button>{{/if}}
       </header>
@@ -99,13 +123,14 @@
         {{#each musicQueue}}
         <li class="ss-music-queue-item" data-occurrence-id="{{occurrenceId}}">
           <span class="ss-music-queue-label" title="{{label}}">{{label}}</span>
-          <span class="ss-music-entry-asset">{{assetName}}</span>
+          {{#if assetName}}<span class="ss-music-entry-asset">{{assetName}}</span>{{/if}}
           <button type="button" class="ss-icon-btn ss-btn-danger" data-action="musicQueueRemove" data-occurrence-id="{{occurrenceId}}" title="{{localize "SOUNDSTAGE.RemoveFromQueue"}}" aria-label="{{localize "SOUNDSTAGE.RemoveFromQueue"}}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </li>
         {{else}}
         <li class="ss-empty ss-empty-compact"><p class="ss-empty-hint">{{localize "SOUNDSTAGE.QueueEmpty"}}</p></li>
         {{/each}}
       </ul>
-    </section>
+
+    </div>
   </div>
 </div>

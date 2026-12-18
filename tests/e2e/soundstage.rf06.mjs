@@ -246,34 +246,27 @@ async function addLayerFromLibrary(page, assetId) {
   return page.evaluate((assetId) => Object.values(game.settings.get("soundstage", "catalog").ambientLayers).find((l) => l.assetId === assetId).id, assetId);
 }
 
-async function createMixViaUi(page, name) {
-  await page.waitForFunction(() => Boolean(
-    document.querySelector("#soundstage-console [data-ss-amb-new-mix]")
-    && document.querySelector('#soundstage-console [data-action="ambienceMixCreate"]')
-  ), null, { timeout: 8000 });
-  await page.evaluate((name) => {
-    const input = document.querySelector("#soundstage-console [data-ss-amb-new-mix]");
-    const button = document.querySelector('#soundstage-console [data-action="ambienceMixCreate"]');
-    input.value = name;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    button.click();
-  }, name);
+async function saveAsNewMixViaUi(page, name) {
+  await page.locator("[popovertarget=ss-save-ambient]").click();
+  await page.locator("[data-action=ambienceMixSaveAs]").click();
+  await page.locator("input[name=ambientMixName]").fill(name);
+  await page.locator("input[name=ambientMixName]").press("Enter");
   await waitCatalog(page, (name) => Object.values(game.settings.get("soundstage", "catalog")?.ambientMixes ?? {}).some((m) => m.name === name), name);
   return page.evaluate((name) => Object.values(game.settings.get("soundstage", "catalog").ambientMixes).find((m) => m.name === name).id, name);
 }
 
 async function selectMix(page, mixId) {
+  if (await page.locator('[data-amb-dirty]').isVisible()) page.once('dialog', d=>d.accept());
   await page.locator('#soundstage-console select[data-action="ambienceMixChange"]').selectOption(mixId);
-  await page.waitForFunction((mixId) => globalThis.Soundstage.sessionCoordinator.getSessionState()?.layerState?.activeMixId === mixId, mixId, { timeout: 8000 });
+  await page.waitForFunction((mixId) => globalThis.Soundstage.sessionCoordinator.getSessionState()?.layerState?.activeMixId === (mixId || null), mixId, { timeout: 8000 });
   await page.waitForTimeout(200);
 }
 
-async function addMixLinkViaUi(page, mixId, layerId) {
-  const button = page.locator(`#soundstage-console .ss-amb-row[data-layer-id="${layerId}"] [data-action="ambienceLinkAdd"]`).first();
-  await button.waitFor({ state: "visible", timeout: 8000 });
-  await button.click();
-  await waitCatalog(page, ({ mixId, layerId }) => Boolean(game.settings.get("soundstage", "catalog")?.ambientMixes?.[mixId]?.links?.[layerId]), { mixId, layerId });
-  await page.waitForTimeout(150);
+async function removeMixLink(page, id) {
+  const row = page.locator('.ss-amb-row[data-layer-id="'+id+'"]');
+  await row.locator('[popovertarget]').click();
+  await row.locator('[data-action=ambienceLinkRemove]').click();
+  await row.waitFor({state:'detached'});
 }
 
 async function toggleLayerViaUi(page, layerId) {
@@ -284,7 +277,9 @@ async function toggleLayerViaUi(page, layerId) {
 }
 
 async function saveMixViaUi(page, mixId, expectedLinks = null) {
-  await page.locator('#soundstage-console [data-action="ambienceMixSave"]').click();
+  await page.locator('[popovertarget=ss-save-ambient]').click();
+  page.once("dialog", d => d.accept());
+  await page.locator('#ss-save-ambient [data-action=ambienceMixSave]').click();
   await page.waitForTimeout(250);
   if (expectedLinks) {
     await waitCatalog(page, ({ mixId, expectedLinks }) => {
@@ -373,7 +368,7 @@ try {
       tab: document.querySelector('#soundstage-console .ss-tab-panel[data-tab-panel="ambience"]')?.hidden === false,
       mixSelect: Boolean(document.querySelector('#soundstage-console select[data-action="ambienceMixChange"]')),
       transition: Boolean(document.querySelector("#soundstage-console [data-ss-amb-transition]")),
-      editControls: document.querySelectorAll('#soundstage-console [data-action="ambienceMixCreate"]').length,
+      editControls: document.querySelectorAll('#soundstage-console .ss-amb-pick [data-action="ambienceMixCreate"]').length,
       accent: getComputedStyle(document.querySelector('#soundstage-console .ss-tab-panel[data-tab-panel="ambience"]')).getPropertyValue("--ss-accent").trim()
     }));
     assert.equal(uiBefore.tab, true);
@@ -397,21 +392,22 @@ try {
     player = await connect(PLAYER_USER);
     await waitCatalog(player.page, ({ layers }) => Object.values(layers).every((id) => Boolean(game.settings.get("soundstage", "catalog")?.ambientLayers?.[id])), { layers });
 
-    mixIds.storm = await createMixViaUi(gm.page, "RF06 Storm");
+    mixIds.storm = await saveAsNewMixViaUi(gm.page, "RF06 Storm");
     await selectMix(gm.page, mixIds.storm);
-    await addMixLinkViaUi(gm.page, mixIds.storm, layers.rain);
-    await addMixLinkViaUi(gm.page, mixIds.storm, layers.wind);
+    await removeMixLink(gm.page,layers.fire);
     await toggleLayerViaUi(gm.page, layers.rain);
     await toggleLayerViaUi(gm.page, layers.wind);
     await waitLayers(gm.page, [layers.rain, layers.wind]);
     await waitLayers(player.page, [layers.rain, layers.wind]);
     await saveMixViaUi(gm.page, mixIds.storm, { [layers.rain]: true, [layers.wind]: true });
 
-    mixIds.camp = await createMixViaUi(gm.page, "RF06 Camp");
+    await selectMix(gm.page,"");
+    await gm.page.locator('[data-action=ambienceStop]').click();
+    await waitLayers(gm.page, []);
+    mixIds.camp = await saveAsNewMixViaUi(gm.page, "RF06 Camp");
     await selectMix(gm.page, mixIds.camp);
     await waitLayers(gm.page, []);
-    await addMixLinkViaUi(gm.page, mixIds.camp, layers.rain);
-    await addMixLinkViaUi(gm.page, mixIds.camp, layers.fire);
+    await removeMixLink(gm.page,layers.wind);
     await toggleLayerViaUi(gm.page, layers.rain);
     await toggleLayerViaUi(gm.page, layers.fire);
     await waitLayers(gm.page, [layers.rain, layers.fire]);
@@ -436,9 +432,9 @@ try {
 
 
   await step("mixes play simultaneous loops, preserve shared layers and stay synced on both clients", async () => {
-    await setRangeValue(gm.page, "#soundstage-console [data-ss-amb-transition]", "0.6");
-    await gm.page.waitForFunction(() => globalThis.Soundstage.sessionCoordinator.getSessionState()?.layerState?.transitionMs === 600);
-    await player.page.waitForFunction(() => globalThis.Soundstage.sessionCoordinator.getSessionState()?.layerState?.transitionMs === 600);
+    await gm.page.locator("[data-ss-amb-transition]").selectOption("1");
+    await gm.page.waitForFunction(() => globalThis.Soundstage.sessionCoordinator.getSessionState()?.layerState?.transitionMs === 1000);
+    await player.page.waitForFunction(() => globalThis.Soundstage.sessionCoordinator.getSessionState()?.layerState?.transitionMs === 1000);
 
     await selectMix(gm.page, mixIds.storm);
     await waitLayers(gm.page, [layers.rain, layers.wind]);
@@ -525,9 +521,9 @@ try {
 
 
   await step("rapid mix switches during fade preserve shared layers and leave no orphan voices", async () => {
-    await setRangeValue(gm.page, "#soundstage-console [data-ss-amb-transition]", "1.2");
-    await gm.page.waitForFunction(() => globalThis.Soundstage.sessionCoordinator.getSessionState()?.layerState?.transitionMs === 1200);
-    await player.page.waitForFunction(() => globalThis.Soundstage.sessionCoordinator.getSessionState()?.layerState?.transitionMs === 1200);
+    await gm.page.locator("[data-ss-amb-transition]").selectOption("3");
+    await gm.page.waitForFunction(() => globalThis.Soundstage.sessionCoordinator.getSessionState()?.layerState?.transitionMs === 3000);
+    await player.page.waitForFunction(() => globalThis.Soundstage.sessionCoordinator.getSessionState()?.layerState?.transitionMs === 3000);
 
     await selectMix(gm.page, mixIds.storm);
     await waitLayers(gm.page, [layers.rain, layers.wind]);
@@ -564,9 +560,9 @@ try {
   });
 
   await step("Stop All during a transition stops all ambience on both clients and blocks late playback", async () => {
-    await setRangeValue(gm.page, "#soundstage-console [data-ss-amb-transition]", "1.5");
-    await gm.page.waitForFunction(() => globalThis.Soundstage.sessionCoordinator.getSessionState()?.layerState?.transitionMs === 1500);
-    await player.page.waitForFunction(() => globalThis.Soundstage.sessionCoordinator.getSessionState()?.layerState?.transitionMs === 1500);
+    await gm.page.locator("[data-ss-amb-transition]").selectOption("5");
+    await gm.page.waitForFunction(() => globalThis.Soundstage.sessionCoordinator.getSessionState()?.layerState?.transitionMs === 5000);
+    await player.page.waitForFunction(() => globalThis.Soundstage.sessionCoordinator.getSessionState()?.layerState?.transitionMs === 5000);
     const before = await ambienceSnapshot(gm.page);
 
     const stopResult = await gm.page.evaluate(async ({ storm }) => {
@@ -624,6 +620,7 @@ try {
 
   await step("GM preview is exclusive and isolated from collective playback and player state", async () => {
     const beforePlayer = await ambienceSnapshot(player.page);
+    await gm.page.locator(`#soundstage-console .ss-amb-row[data-layer-id="${layers.rain}"] [popovertarget]`).click();
     await gm.page.locator(`#soundstage-console .ss-amb-row[data-layer-id="${layers.rain}"] [data-action="ambiencePreview"]`).click();
     await gm.page.waitForFunction(() => {
       const preview = globalThis.Soundstage.audioEngine.getActiveVoices().filter((v) => v.channel === "ambience" && v.origin === "preview");
@@ -638,6 +635,7 @@ try {
     assert.deepEqual(playerAfter.layerState, beforePlayer.layerState);
     assert.equal(playerAfter.stopEpoch, beforePlayer.stopEpoch);
 
+    await gm.page.locator(`#soundstage-console .ss-amb-row[data-layer-id="${layers.fire}"] [popovertarget]`).click();
     await gm.page.locator(`#soundstage-console .ss-amb-row[data-layer-id="${layers.fire}"] [data-action="ambiencePreview"]`).click();
     await gm.page.waitForFunction(() => {
       const preview = globalThis.Soundstage.audioEngine.getActiveVoices().filter((v) => v.channel === "ambience" && v.origin === "preview" && v.state === "playing");
@@ -726,7 +724,8 @@ try {
     const afterSave = await ambienceSnapshot(gm.page);
     assert.equal(afterSave.active.find((l) => l.layerId === layers.rain).instanceId, rainInstance, "explicit save must not restart playback");
 
-    await setTextInput(gm.page, "#soundstage-console [data-ss-amb-mix-name]", "RF06 Camp Renamed");
+    await gm.page.locator('[popovertarget=ss-mixes]').click();
+    gm.page.once('dialog',d=>d.accept("RF06 Camp Renamed"));
     await gm.page.locator('#soundstage-console [data-action="ambienceMixRename"]').click();
     await waitCatalog(gm.page, ({ camp }) => game.settings.get("soundstage", "catalog")?.ambientMixes?.[camp]?.name === "RF06 Camp Renamed", { camp: mixIds.camp });
     await waitCatalog(player.page, ({ camp }) => game.settings.get("soundstage", "catalog")?.ambientMixes?.[camp]?.name === "RF06 Camp Renamed", { camp: mixIds.camp });
@@ -751,12 +750,16 @@ try {
 
 
   await step("mix deletion and layer deletion protect references, then reload persists mixes and reapplies them", async () => {
-    const tempMix = await createMixViaUi(gm.page, "RF06 Temp");
+    await gm.page.locator('[data-action=ambienceStop]').click();
+    await waitLayers(gm.page, []);
+    const tempMix = await saveAsNewMixViaUi(gm.page, "RF06 Temp");
     await selectMix(gm.page, tempMix);
     await waitLayers(gm.page, []);
     await waitLayers(player.page, []);
     await waitEngineAmbience(gm.page, []);
     await waitEngineAmbience(player.page, []);
+    await gm.page.locator('[popovertarget=ss-mixes]').click();
+    gm.page.once('dialog',d=>d.accept());
     await gm.page.locator('#soundstage-console [data-action="ambienceMixDelete"]').click();
     await waitCatalog(gm.page, (tempMix) => !game.settings.get("soundstage", "catalog")?.ambientMixes?.[tempMix], tempMix);
     await waitCatalog(player.page, (tempMix) => !game.settings.get("soundstage", "catalog")?.ambientMixes?.[tempMix], tempMix);
@@ -770,6 +773,7 @@ try {
     }, { tempMix, rain: layers.rain, fire: layers.fire, fixtures });
     assert.deepEqual(afterMixDelete, { mixGone: true, layersKept: true, assetsKept: true });
 
+    await gm.page.locator(`#soundstage-console .ss-amb-row[data-layer-id="${layers.rain}"] [popovertarget]`).click();
     await gm.page.locator(`#soundstage-console .ss-amb-row[data-layer-id="${layers.rain}"] [data-action="ambienceLayerDelete"]`).click();
     await gm.page.waitForTimeout(400);
     const blockedLayer = await gm.page.evaluate((id) => Boolean(game.settings.get("soundstage", "catalog")?.ambientLayers?.[id]), layers.rain);

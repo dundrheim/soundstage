@@ -210,3 +210,17 @@ Sem release.
 - Console única com controles de canal, coleção temporária e edição contextual de SFX. Retirados Studio/Live, desbloqueio visual, monitores e execução automática de Soundscapes. Dados v1 preservados.
 - Music reconhece a duração após a carga. Play manual autorizado funciona depois de Stop All sem liberar automações. Importações diretas verificam GM.
 - [Decisões da 0.6 candidata](RULESPEC-0.6.md) e [evidência incremental](DESIGN_HANDOFF.md). RF08 continua adiado.
+
+## 0.2.0 · 17/12/2026 · Reboot em desenvolvimento
+
+- Biblioteca com destino por canal, referência pelo seletor do Foundry e importação em lote com vínculos. A playlist única aparece ao reabrir.
+- Filtros consideram os vínculos existentes. Menu contextual de camadas, verificação da carga e reprodução, bloqueio de gravação sobre catálogo incompatível e validação de respostas do coordenador.
+- Schema v1 preservado. Validação no Foundry pendente. Consulte o [levantamento](docs/audit/REBOOT.md) para o estado anterior.
+
+- Corrigida a colisão entre a classe dos painéis de SFX, Ambience e Music e o SlimSelect do Dice So Nice. O teste visual agora rejeita botões com área zero ou invisíveis.
+
+- Music ganhou player fixo, busca, fila sob demanda, menus contextuais, importação por clique ou arraste e seleção de playlist por usuário. O mixer horizontal inclui divisórias discretas.
+- Music atualiza a lista após criar com Enter e ao concluir a inicialização. Excluir salva a seleção restante e limpa a busca. Criação e exclusão só alteram o catálogo local após a gravação.
+- SFX usa seções recolhíveis, grade configurável e menus contextuais. Arrastar move efeitos e grupos. A duplicação compartilha o arquivo, com volume independente por botão.
+- Ambience recebeu volumes individuais, menus de camada e mix, importação por pasta, fade e ações coletivas independentes. Composição e ordem ficam na sessão até salvar explicitamente.
+- O botão + de Ambience abre o diálogo nativo do Foundry e cria um mix vazio. Salvar como novo mix preserva as camadas da sessão.

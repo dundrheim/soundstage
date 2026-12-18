@@ -117,13 +117,16 @@ async function collectMetrics() {
     const wr = win.getBoundingClientRect();
     const library = win.querySelector("[data-library-panel]");
     const monitors = win.querySelector(".ss-monitors");
-    const content = win.querySelector(".ss-tab-panel:not([hidden]) .ss-content");
+    const content = win.querySelector(".ss-tab-panel:not([hidden]) .soundstage-channel-items");
     const tile = content?.querySelector(".ss-sfx-item");
     let firstTileFullyVisible = null;
     if (content && tile) {
       const tr = tile.getBoundingClientRect();
       const cr = content.getBoundingClientRect();
-      firstTileFullyVisible = tr.top >= cr.top - 1 && tr.bottom <= cr.bottom + 1 && tr.left >= cr.left - 1 && tr.right <= cr.right + 1;
+      // A collapsed ancestor can leave all bounds equal while hiding the entire grid.
+      firstTileFullyVisible = tr.width > 0 && tr.height > 0
+        && tile.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+        && tr.top >= cr.top - 1 && tr.bottom <= cr.bottom + 1 && tr.left >= cr.left - 1 && tr.right <= cr.right + 1;
     }
     return {
       rect: { w: Math.round(wr.width), h: Math.round(wr.height) },

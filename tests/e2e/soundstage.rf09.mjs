@@ -354,6 +354,7 @@ try {
     await page.waitForFunction(() => globalThis.Soundstage.consoleUI._activeTab === "sfx", null, { timeout: 10000 });
     await page.locator('#soundstage-console [data-action="tabChange"][data-tab="music"]').click();
     await page.waitForFunction(() => globalThis.Soundstage.consoleUI._activeTab === "music", null, { timeout: 10000 });
+    await page.locator('#soundstage-console [popovertarget="ss-list-options"]').click();
     await page.locator("#soundstage-console [data-ss-music-native]").waitFor({ timeout: 10000 });
     await page.locator("#soundstage-console [data-ss-music-native]").selectOption(created.id);
     await page.locator('#soundstage-console [data-action="musicImportNative"]').click();
@@ -444,8 +445,10 @@ try {
     ids.layer = layerId;
 
     await page.locator('#soundstage-console [data-action="tabChange"][data-tab="ambience"]').click();
-    await page.locator("#soundstage-console [data-ss-amb-new-mix]").fill(mixName);
-    await page.locator('#soundstage-console [data-action="ambienceMixCreate"]').click();
+    await page.locator("[popovertarget=ss-save-ambient]").click();
+    await page.locator("[data-action=ambienceMixSaveAs]").click();
+    await page.locator("input[name=ambientMixName]").fill(mixName);
+    await page.locator("input[name=ambientMixName]").press("Enter");
     const mixId = await page.waitForFunction((name) => {
       const catalog = game.settings.get("soundstage", "catalog") ?? {};
       return Object.values(catalog.ambientMixes ?? {}).find((entry) => entry.name === name)?.id ?? null;
@@ -463,13 +466,13 @@ try {
       }));
       throw new Error(`applyMix did not set activeMixId: ${JSON.stringify(debug)}`);
     }
-    await page.locator(`#soundstage-console .ss-amb-row[data-layer-id="${layerId}"] [data-action="ambienceLinkAdd"]`).click();
     await waitCatalog(page, ({ mix, layer }) => {
       const catalog = game.settings.get("soundstage", "catalog") ?? {};
       return Boolean(catalog.ambientMixes?.[mix]?.links?.[layer]);
     }, { mix: mixId, layer: layerId });
 
     await page.locator('#soundstage-console [data-action="tabChange"][data-tab="music"]').click();
+    await page.locator('#soundstage-console [popovertarget="ss-new-list"]').click();
     await page.locator("#soundstage-console [data-ss-music-new]").fill(playlistName);
     await page.locator('#soundstage-console [data-action="musicPlaylistCreate"]').click();
     const playlistId = await page.waitForFunction((name) => {
@@ -479,14 +482,14 @@ try {
     assert.ok(playlistId);
     ids.playlist = playlistId;
     try {
-      await page.waitForFunction((id) => globalThis.Soundstage.sessionCoordinator?.getSessionState?.()?.transportState?.playlistId === id, playlistId, { timeout: 10000 });
+      await page.waitForFunction((id) => globalThis.Soundstage.consoleUI._editPlaylist === id, playlistId, { timeout: 10000 });
     } catch (error) {
       const debug = await page.evaluate(() => ({
         transportState: globalThis.Soundstage.sessionCoordinator?.getSessionState?.()?.transportState ?? null,
         activeTab: globalThis.Soundstage.consoleUI._activeTab,
         playlistInput: document.querySelector("#soundstage-console [data-ss-music-new]")?.value ?? null
       }));
-      throw new Error(`loadPlaylist did not set playlistId: ${JSON.stringify(debug)}`);
+      throw new Error(`Editor did not select playlist: ${JSON.stringify(debug)}`);
     }
     await page.locator('#soundstage-console .ss-brandbar [data-action="libraryToggle"]').click();
     await page.locator(`${assetRow} [data-action="musicEntryAdd"]`).click();
@@ -543,10 +546,12 @@ try {
     await page.locator('#soundstage-console [data-action="tabChange"][data-tab="sfx"]').click();
     const buttonSelected = await page.evaluate((id) => globalThis.Soundstage.consoleUI._selectedButtonId === id, ids.button);
     if (!buttonSelected) {
-      await page.locator(`#soundstage-console .ss-sfx-item[data-button-id="${ids.button}"] .ss-sfx-edit-btn`).click();
+      await page.locator(`#soundstage-console .ss-sfx-item[data-button-id="${ids.button}"] .ss-sfx-btn`).click({button:"right"});
+      await page.locator("[data-sfx-menu] [data-field=label]").click();
     }
     await page.waitForFunction((id) => globalThis.Soundstage.consoleUI._selectedButtonId === id
       && Boolean(document.querySelector("#soundstage-console [data-inspector]")), ids.button, { timeout: 10000 });
+    page.once('dialog', dialog => dialog.accept());
     await page.locator('#soundstage-console [data-inspector] [data-action="sfxDelete"]').click();
     await waitCatalog(page, (buttonId) => {
       const catalog = game.settings.get("soundstage", "catalog") ?? {};

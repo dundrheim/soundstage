@@ -1,6 +1,12 @@
 <section class="ss-panel ss-collection" data-library-panel>
   <header class="ss-panel-header">
     <h2>{{localize "SOUNDSTAGE.Library"}}{{#if folderFilterName}} · {{folderFilterName}}{{/if}}</h2>
+    <label>{{localize "SOUNDSTAGE.ImportDestination"}}
+      <select data-import-channel>
+        {{#each importChannels}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{localize label}}</option>{{/each}}
+      </select>
+    </label>
+    <button type="button" class="ss-btn ss-btn-small" data-show-channel>{{localize "SOUNDSTAGE.ShowChannel"}}</button>
     <button type="button" class="ss-icon-btn" data-action="libraryToggle" aria-label="{{localize "SOUNDSTAGE.Close"}}"><i class="fa-solid fa-xmark"></i></button>
   </header>
   <div class="ss-library-body" data-ss-library-drop>
@@ -65,6 +71,7 @@
         </div>
         {{#if userIsGM}}
         <div class="ss-url-import">
+          <button type="button" class="ss-btn" data-foundry-audio><i class="fa-solid fa-folder-open" aria-hidden="true"></i> Foundry</button>
           <input type="url" class="ss-search ss-search-compact" data-ss-import-url maxlength="500" placeholder="{{localize "SOUNDSTAGE.ImportUrlPlaceholder"}}" aria-label="{{localize "SOUNDSTAGE.ImportUrl"}}">
           <button type="button" class="ss-btn ss-btn-small" data-action="importUrl"><i class="fa-solid fa-link" aria-hidden="true"></i> {{localize "SOUNDSTAGE.ImportUrl"}}</button>
         </div>

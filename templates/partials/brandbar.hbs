@@ -7,8 +7,16 @@
     </div>
   </div>
   {{#if userIsGM}}
-  <button type="button" class="ss-btn" data-action="libraryToggle" aria-expanded="{{libraryOpen}}"><i class="fa-solid fa-folder-open"></i> {{localize "SOUNDSTAGE.AudioLibrary"}}</button>
-  <div class="ss-mode-toggle" role="group" aria-label="{{localize "SOUNDSTAGE.AudioMode"}}">
+  {{#unless compactHeader}}<details class="ss-quick"><summary class="ss-btn">{{localize "SOUNDSTAGE.QuickAdd"}} ▾</summary>
+    <div class="ss-panel">
+      <label class="ss-btn">{{localize "SOUNDSTAGE.Import"}}<input type="file" multiple accept="audio/*" data-quick-file hidden></label>
+      <label class="ss-btn">{{localize "SOUNDSTAGE.ImportFolder"}}<input type="file" multiple webkitdirectory data-quick-file hidden></label>
+      <button type="button" class="ss-btn" data-quick-url>URL</button>
+    </div>
+  </details>{{/unless}}
+  <button type="button" class="ss-btn" title="{{localize "SOUNDSTAGE.AudioLibrary"}}" data-action="libraryToggle" aria-expanded="{{libraryOpen}}"><i class="fa-solid fa-folder-open"></i>{{#unless compactHeader}} {{localize "SOUNDSTAGE.AudioLibrary"}}{{/unless}}</button>
+  {{#if compactHeader}}<button type="button" class="ss-btn" popovertarget="ss-mode-options" title="{{localize "SOUNDSTAGE.AudioMode"}}"><i class="fa-solid fa-sliders"></i> {{#if isNative}}Native{{else}}Soundstage{{/if}}</button>{{/if}}
+  <div {{#if compactHeader}}popover id="ss-mode-options"{{/if}} class="ss-mode-toggle" role="group" aria-label="{{localize "SOUNDSTAGE.AudioMode"}}">
     <button type="button" class="ss-mode-btn {{#unless isNative}}active{{/unless}}" data-action="modeToggle" data-mode="soundstage" aria-pressed="{{#if isNative}}false{{else}}true{{/if}}">{{localize "SOUNDSTAGE.ModeSoundstage"}}</button>
     <button type="button" class="ss-mode-btn {{#if isNative}}active{{/if}}" data-action="modeToggle" data-mode="native" aria-pressed="{{#if isNative}}true{{else}}false{{/if}}">{{localize "SOUNDSTAGE.ModeNative"}}</button>
   </div>

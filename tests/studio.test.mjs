@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { installFakeFoundry } from "./helpers/fake-foundry.mjs";
 
 const { settingsStore } = installFakeFoundry();
+globalThis.CONST = { AUDIO_FILE_EXTENSIONS: { ogg: "audio/ogg" } };
 settingsStore.set("soundstage.userLayout", {
   consoleWidth: 900,
   consoleHeight: 600,
@@ -106,14 +107,17 @@ function collectionSoundstage(overrides = {}) {
       moveAsset: async (...args) => { calls.moveAsset.push(args); return { success: true, fileMoved: false }; },
       updateAsset: async (...args) => { calls.updateAsset.push(args); return { success: true }; },
       removeAsset: async (...args) => { calls.removeAsset.push(args); return { success: true, fileDeleted: false }; },
+      batch: fn => fn(soundstage.importManager, catalog),
+      addAssetToSoundboard: async () => ({ success: true }),
       importFiles: async (...args) => {
+        catalog.assets.a9 = { id: "a9" };
         calls.importFiles.push(args);
         return [
           { itemId: "ok.ogg", status: "registered", assetId: "a9" },
           { itemId: "bad.ogg", status: "failed", error: "Upload failed" }
         ];
       },
-      importUrl: async (...args) => { calls.importUrl.push(args); return { itemId: args[0], status: "registered", assetId: "a10" }; }
+      importUrl: async (...args) => { catalog.assets.a10 = { id: "a10" }; calls.importUrl.push(args); return { itemId: args[0], status: "registered", assetId: "a10" }; }
     },
     filtersSeen,
     calls,
@@ -311,7 +315,7 @@ test("Drag & drop collects recursive folder entries and routes drops to import o
     }
   };
   app._importResults = [];
-  app._bindCollectionDropZone(zone, "f2");
+  app._bindAudioDropZone(zone, { folderId: "f2" });
   await zone.dispatch("drop", {
     preventDefault() {},
     stopPropagation() {},
@@ -326,4 +330,59 @@ test("Drag & drop collects recursive folder entries and routes drops to import o
     dataTransfer: { types: ["application/x-soundstage-asset"], getData: () => "a1", files: [], items: [] }
   });
   assert.deepEqual(soundstage.calls.moveAsset[0], ["a1", "f2"]);
+});
+
+test("channel drops reuse assets, pin the playlist and skip failed or unsupported files", async (t) => {
+  const previous = globalThis.CONST;
+  globalThis.CONST = { AUDIO_FILE_EXTENSIONS: { ogg: "audio/ogg" } };
+  t.after(() => { globalThis.CONST = previous; });
+  const soundstage = collectionSoundstage();
+  const app = new ConsoleUI(soundstage);
+  const added = [];
+  soundstage.importManager.batch = fn => fn(soundstage.importManager, soundstage.catalog);
+  soundstage.catalog.assets.a9 = { id: "a9" };
+  soundstage.importManager.createAmbientLayer = async id => {
+    added.push(["layer", id]);
+    return { success: true };
+  };
+  soundstage.importManager.addPlaylistEntry = async (playlist, id) => {
+    added.push([playlist, id]);
+    return { success: true };
+  };
+  function target(channel) {
+    const listeners = {};
+    app._bindAudioDropZone({
+      classList: { add() {}, remove() {} },
+      addEventListener(type, fn) { listeners[type] = fn; }
+    }, { channel });
+    return dataTransfer => listeners.drop({ dataTransfer, preventDefault() {}, stopPropagation() {} });
+  }
+  const music = target("music");
+  const ambience = target("ambience");
+  const asset = { types: ["application/x-soundstage-asset"], getData: () => "a1" };
+  const files = { types: ["Files"], files: [{ name: "ok.OGG" }, { name: "bad.ogg" }, { name: "notes.txt" }] };
+  const state = soundstage.sessionCoordinator.getSessionState();
+  state.transportState = { playlistId: "p1" };
+  await music(files);
+  assert.equal(soundstage.calls.importFiles.length, 0);
+  soundstage.catalog.playlists.p1 = { id: "p1" };
+  soundstage.catalog.playlists.p2 = { id: "p2" };
+  const importing = music(files);
+  state.transportState.playlistId = "p2";
+  await importing;
+  assert.deepEqual(soundstage.calls.importFiles[0][0], files.files.slice(0, 2));
+  assert.deepEqual(soundstage.calls.importFiles[0][2].categories, ["music"]);
+  assert.equal(app._importResults.filter(r => r.status === "failed").length, 2);
+  await ambience(files);
+  assert.deepEqual(soundstage.calls.importFiles[1][2].categories, ["ambience"]);
+  await ambience(asset);
+  await music(asset);
+  await music({ types: ["text/plain"], getData: () => "entry" });
+  game.user.isGM = false;
+  await ambience(files);
+  await music(asset);
+  game.user.isGM = true;
+  assert.equal(soundstage.calls.importFiles.length, 2);
+  assert.deepEqual(soundstage.calls.moveAsset, []);
+  assert.deepEqual(added, [["p1", "a9"], ["layer", "a9"], ["layer", "a1"], ["p1", "a1"]]);
 });

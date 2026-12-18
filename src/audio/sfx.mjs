@@ -72,7 +72,7 @@ export class SFXManager {
         origin,
         channel: "sfx",
         loop: false,
-        volume: 1.0,
+        volume: button.gain ?? 1,
         isPreview: options.isPreview === true
       });
 
@@ -89,7 +89,11 @@ export class SFXManager {
         this._notifyChange();
       });
 
-      await this.audioEngine.play(voice.instanceId);
+      if (!await this.audioEngine.play(voice.instanceId)) {
+        this._activeVoices.delete(voice.instanceId);
+        this._notifyChange();
+        return { success: false, error: "Playback failed" };
+      }
       this._notifyChange();
 
       // If collective, broadcast impulse (impulses are ephemeral; state is not persisted).
@@ -188,7 +192,11 @@ export class SFXManager {
         this._activeVoices.delete(voice.instanceId);
         this._notifyChange();
       });
-      await this.audioEngine.play(voice.instanceId);
+      if (!await this.audioEngine.play(voice.instanceId)) {
+        this._activeVoices.delete(voice.instanceId);
+        this._notifyChange();
+        return { success: false, error: "Playback failed" };
+      }
       this._notifyChange();
       return { success: true, instanceId: voice.instanceId };
     } catch (error) {
@@ -271,7 +279,7 @@ export class SFXManager {
         origin: "collective",
         channel: "sfx",
         loop: false,
-        volume: 1.0
+        volume: this.library.getButton?.(impulse.buttonId)?.gain ?? 1
       });
 
       this._activeVoices.set(voice.instanceId, {
@@ -285,7 +293,11 @@ export class SFXManager {
         this._notifyChange();
       });
 
-      await this.audioEngine.play(voice.instanceId);
+      if (!await this.audioEngine.play(voice.instanceId)) {
+        this._activeVoices.delete(voice.instanceId);
+        this._notifyChange();
+        return { success: false, error: "Playback failed" };
+      }
       this._notifyChange();
     } catch (error) {
       console.error("Soundstage | Failed to play collective SFX:", error);

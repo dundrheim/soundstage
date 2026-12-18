@@ -71,6 +71,13 @@ export class Library {
     console.log("Soundstage | Library indexes rebuilt");
   }
 
+  getChannels(asset) {
+    const channels = new Set(asset.categories ?? []);
+    const types = { button: "sfx", layer: "ambience", entry: "music" };
+    for (const ref of this.getAssetReferences(asset.id)) channels.add(types[ref.split(":")[0]]);
+    return [...channels];
+  }
+
   /**
    * Get all assets, optionally filtered
    * @param {Object} [filters]
@@ -86,7 +93,7 @@ export class Library {
     let assets = Object.values(catalog.assets);
 
     if (filters.categories?.length) {
-      assets = assets.filter(a => filters.categories.some(c => a.categories?.includes(c)));
+      assets = assets.filter(a => this.getChannels(a).some(c => filters.categories.includes(c)));
     }
 
     if (filters.folderId === "__none__") {
@@ -318,7 +325,9 @@ export class Library {
    */
   getGroupsForBoard(boardId) {
     const groups = this._normalizeGroups(this.getSoundboard(boardId));
-    return Object.values(groups).sort((a, b) => a.name.localeCompare(b.name));
+    const order = this.getSoundboard(boardId)?.groupOrder ?? [];
+    const rank = new Map(Array.isArray(order) ? order.map((id, i) => [id, i]) : []);
+    return Object.values(groups).sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity) || a.name.localeCompare(b.name));
   }
 
   /**

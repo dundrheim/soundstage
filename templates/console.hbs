@@ -3,7 +3,7 @@
      the single .soundstage-console child below is the layout wrapper. --}}
 <section class="ss-part-root">
   <div class="soundstage soundstage-console">
-    <div class="ss-shell">
+    <div class="ss-shell {{#if activeAmbience}}ss-amb-view{{/if}} {{#if activeMusic}}ss-music-view{{/if}} {{#if activeSfx}}ss-fx-view{{/if}}">
       {{> "modules/soundstage/templates/partials/brandbar.hbs"}}
 
       <main class="ss-panel ss-workspace">
@@ -11,10 +11,12 @@
           {{#each tabs}}
           <button type="button" class="ss-tab-btn {{#if active}}active{{/if}}" role="tab" data-action="tabChange" data-tab="{{id}}" aria-selected="{{#if active}}true{{else}}false{{/if}}" title="{{label}}">
             <i class="{{icon}}" aria-hidden="true"></i><span>{{label}}</span>
+            {{#if drop}}<span class="ss-drop-label">{{localize drop}}</span>{{/if}}
           </button>
           {{/each}}
         </nav>
 
+        {{#if userIsGM}}<div class="ss-progress" role="status"><span data-ss-progress>{{importSummary}}</span>{{#if canRetry}} <button type="button" class="ss-btn" data-retry>{{localize "SOUNDSTAGE.RetryFiles"}}</button>{{/if}}</div>{{/if}}
         <div class="ss-tab-panels">
           <div class="ss-tab-panel" role="tabpanel" data-tab-panel="sfx" {{#unless activeSfx}}hidden{{/unless}}>
             {{> "modules/soundstage/templates/partials/sfx-panel.hbs"}}
@@ -38,7 +40,7 @@
             <label class="ss-channel-label">{{label}}</label>
             <div class="ss-channel-row">
               <span class="ss-fader-wrap">
-                <input type="range" class="ss-mixer-fader {{id}}" min="0" max="1" step="0.01" value="{{value}}" style="--ss-fill: {{percent}}%" data-action="mixerChange" data-channel="{{id}}" aria-label="{{label}}">
+                <input type="range" class="ss-fader ss-mixer-fader {{id}}" min="0" max="1" step="0.01" value="{{value}}" style="--ss-fill: {{percent}}%" data-action="mixerChange" data-channel="{{id}}" aria-label="{{label}}">
               </span>
               <output class="ss-mixer-value" data-mixer-value="{{id}}">{{percent}}%</output>
               <button type="button" class="ss-channel-mute {{#if muted}}active{{/if}}" data-action="mixerMute" data-channel="{{id}}" aria-pressed="{{#if muted}}true{{else}}false{{/if}}" aria-label="{{localize "SOUNDSTAGE.Mute"}} {{label}}" title="{{localize "SOUNDSTAGE.Mute"}} {{label}}">
@@ -54,7 +56,7 @@
           </button>
         </div>
       </footer>
-      <div class="ss-status" role="status"><span class="ss-status-dot" aria-hidden="true"></span> {{statusText}}</div>
+      <div class="ss-status" role="status">{{#if activeMusic}}<span>{{musicEntries.length}} {{localize "SOUNDSTAGE.Tracks"}}</span><button type="button" class="ss-btn" popovertarget="ss-queue"><i class="fa-solid fa-list"></i>{{localize "SOUNDSTAGE.Queue"}} ({{musicQueue.length}})</button>{{else}}{{#if activeSfx}}{{sfxButtons.length}} SFX · {{buttonGroups.length}} {{groupCountLabel}}{{#if activeVoicesLabel}} · {{activeVoicesLabel}}{{/if}}{{else}}{{ambientLayers.length}} {{localize "SOUNDSTAGE.LayerTotal"}}{{/if}}{{/if}}</div>
     </div>
   </div>
 </section>

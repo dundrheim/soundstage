@@ -323,7 +323,7 @@ test("ambience commands update operational state, preserve saved mixes and rejec
   };
   const transport = makeTransport();
   const policy = new PermissionManager({ getRevision: () => 0 });
-  const coordinator = new SessionCoordinator(transport, policy, { getRevision: () => 0 }, director);
+  const coordinator = new SessionCoordinator(transport, policy, { getRevision: () => 0, getCatalog:()=>({ambientLayers:layers}) }, director);
   await coordinator.initialize();
   const savedMixesBefore = JSON.stringify(mixes);
 
@@ -371,6 +371,16 @@ test("ambience commands update operational state, preserve saved mixes and rejec
   assert.equal(state.layerState.l2, undefined, "layers absent from the new mix leave operational state");
   assert.equal(state.layerState.l1.gain, 0.4);
 
+  const edit = {type:"editAmbience",mixId:"m2",ids:["l1","l2"],operation:"play"};
+  assert.equal((await coordinator.submitCommand({...edit,authorId:"player1"})).success,false);
+  assert.equal((await coordinator.submitCommand({...edit,ids:["__proto__"]})).success,false);
+  assert.equal((await coordinator.submitCommand(edit)).success,true);
+  assert.equal(state.layerState.l2.active,true);
+  assert.equal(state.layerState.l1.gain,0.4);
+  await coordinator.submitCommand({...edit,operation:"stop"});
+  assert.equal(state.layerState.l1.active,false);
+  await coordinator.submitCommand({...edit,operation:"remove",ids:["l2"]});
+  assert.equal(state.layerState.l2,undefined);
   assert.equal(JSON.stringify(mixes), savedMixesBefore, "saved ambient mixes are never modified by commands");
 });
 
@@ -440,4 +450,19 @@ test("music transport commands update session snapshot, override and queue", asy
   assert.ok(calls.some((call) => Array.isArray(call) && call[0] === "remove" && call[1] === "q1"));
   assert.ok(calls.includes("clear"));
   assert.ok(calls.includes("unload"));
+});
+
+test("only the elected sender can answer and payload permission labels do not grant commands", async () => {
+  const { SessionTransport } = await import("../src/session/transport.mjs");
+  const { coordinator, settingsStore } = setup();
+  settingsStore.set("soundstage.permissionPolicy", { revision: 1, rules: { player1: { play: { sfx: ["*"] } } } });
+  await coordinator.initialize();
+  const result = await coordinator.submitCommand({ authorId: "player1", type: "stopAll", action: "play", targetType: "sfx" });
+  assert.equal(result.success, false);
+  const transport = new SessionTransport();
+  const pending = transport.sendCommand({ commandId: "test" }, { expectSenderId: "gm1" });
+  transport._handleMessage({ responseTo: "test", payload: "missing" });
+  transport._handleMessage({ responseTo: "test", payload: "authorized" }, "gm1");
+  assert.equal(await pending, "authorized");
+  coordinator.dispose();
 });

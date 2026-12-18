@@ -107,6 +107,7 @@ export class AudioEngine {
     if (voice._loaded) return true;
     try {
       await voice.sound.load();
+      if (voice.sound.failed || voice.sound.loaded === false) throw new Error("Audio load failed");
       voice._loaded = true;
       if (voice.generation !== this._generation) {
         this._cleanupVoice(instanceId);
@@ -134,7 +135,7 @@ export class AudioEngine {
     try {
       if (!voice._loaded) {
         const loaded = await this.loadVoice(instanceId);
-        if (!loaded) return false;
+        if (!loaded) { this._cleanupVoice(instanceId); return false; }
       }
       if (!this._voices.has(instanceId)) return false;
 
@@ -149,11 +150,13 @@ export class AudioEngine {
       if (Number.isFinite(options.fadeMs) && options.fadeMs > 0) playOptions.fade = options.fadeMs;
 
       await voice.sound.play(playOptions);
+      if (voice.sound.failed || voice.sound.playing === false) throw new Error("Playback failed");
       voice.state = "playing";
       return true;
     } catch (error) {
       voice.state = "error";
       voice.error = error.message;
+      this._cleanupVoice(instanceId);
       console.warn("Soundstage | Failed to play voice:", error);
       return false;
     }

@@ -1,4 +1,4 @@
-<section class="ss-inspector" data-inspector>
+<section popover class="ss-inspector ss-fx-popup" data-inspector>
   <header class="ss-inspector-head">
     <span class="ss-inspector-title"><i class="fa-solid fa-sliders" aria-hidden="true"></i> {{localize "SOUNDSTAGE.Inspector"}}</span>
     <span class="ss-inspector-asset" title="{{selectedButton.assetName}}">{{selectedButton.assetName}}</span>
@@ -39,6 +39,7 @@
       <span>{{localize "SOUNDSTAGE.Tags"}}</span>
       <input type="text" class="ss-search ss-search-compact" data-ss-inspector-tags value="{{selectedButton.tagsText}}" maxlength="240" placeholder="{{localize "SOUNDSTAGE.TagsHint"}}">
     </label>
+    <label class="ss-field">{{localize "SOUNDSTAGE.Volume"}}<input type="range" min="0" max="1" step="0.01" data-ss-inspector-gain value="{{selectedButton.gain}}"></label>
   </div>
   <div class="ss-inspector-actions">
     <button type="button" class="ss-btn ss-btn-small {{#if selectedButton.isPreviewActive}}active{{/if}}" data-action="sfxPreview" data-button-id="{{selectedButton.id}}"><i class="fa-solid fa-play" aria-hidden="true"></i> {{localize "SOUNDSTAGE.Preview"}}</button>
