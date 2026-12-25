@@ -133,3 +133,12 @@ test("WBS-05.1 · Crossfade envelope, mini-player view, Transport sender check, 
   assert.equal(cssHash, "5937db753cb01377148cf892817548e152b79ba958db15b61dd9f41bfc947b7f");
   assert.equal(jsHash, "c55a0ff644cf07267bb607c158b6d9f9c296c8009763208d83a50bd77e57555c");
 });
+
+test("RC · Soundstage director applyMix dispatches Ambience Mix command instead of aliasing playPlaylist", () => {
+  const src = fs.readFileSync(path.join(rootDir, "src/main.mjs"), "utf8");
+  assert.match(src, /if \(actionId === "playPlaylist" && params\.playlistId\)/);
+  assert.match(src, /if \(actionId === "applyMix" && \(params\.mixId \?\? params\.playlistId\)\)/);
+  assert.match(src, /this\.sessionCoordinator\.submitCommand\(\{\s*type: "applyMix"/);
+  assert.match(src, /data: \{ kind: "mix", mixId \}/);
+  assert.match(src, /data: \{ kind: "playlist", playlistId/);
+});

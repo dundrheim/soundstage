@@ -224,10 +224,40 @@ export const Soundstage = {
               return { ok: true, data: { stopped: true } };
             }
             if (actionId === "playPlaylist" && params.playlistId) {
-              const res = await this.soundscapeDirector?.setManualMusic?.(String(params.playlistId), params.entryId ?? null);
+              const playlistId = String(params.playlistId);
+              const res = await this.soundscapeDirector?.setManualMusic?.(playlistId, params.entryId ?? null);
               return res?.success === false
                 ? { ok: false, error: { code: "INVALID_PARAMS", message: res.error || "Playlist unavailable", retryable: false } }
-                : { ok: true, data: { playlistId: String(params.playlistId) } };
+                : { ok: true, data: { kind: "playlist", playlistId } };
+            }
+            if (actionId === "applyMix" && (params.mixId ?? params.playlistId)) {
+              const mixId = String(params.mixId ?? params.playlistId).trim();
+              if (!mixId) {
+                return { ok: false, error: { code: "INVALID_PARAMS", message: "Missing mixId", retryable: false } };
+              }
+              const isMix = Boolean(
+                this.library?.getMix?.(mixId)
+                ?? this.worldStore?.getCatalog?.()?.ambientMixes?.[mixId]
+              );
+              const isPlaylist = Boolean(this.library?.getPlaylist?.(mixId));
+              if (isMix || (this.sessionCoordinator?.submitCommand && !isPlaylist)) {
+                const res = await this.sessionCoordinator.submitCommand({
+                  type: "applyMix",
+                  mixId,
+                  useFade: params.useFade ?? true,
+                  transitionMs: params.transitionMs
+                });
+                return res?.success === false
+                  ? { ok: false, error: { code: "INVALID_PARAMS", message: res.error || "Mix unavailable", retryable: false } }
+                  : { ok: true, data: { kind: "mix", mixId } };
+              }
+              if (isPlaylist) {
+                const res = await this.soundscapeDirector?.setManualMusic?.(mixId, params.entryId ?? null);
+                return res?.success === false
+                  ? { ok: false, error: { code: "INVALID_PARAMS", message: res.error || "Playlist unavailable", retryable: false } }
+                  : { ok: true, data: { kind: "playlist", playlistId: mixId } };
+              }
+              return { ok: false, error: { code: "INVALID_PARAMS", message: `Mix or playlist not found: ${mixId}`, retryable: false } };
             }
             return { ok: false, error: { code: "INVALID_PARAMS", message: `Unknown action: ${actionId}`, retryable: false } };
           }
