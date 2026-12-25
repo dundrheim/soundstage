@@ -1,5 +1,16 @@
 {
   "SOUNDSTAGE": {
+    "YTEnable": "Enable local Soundstage Downloader (YouTube)",
+    "YTDefault": "Default destination",
+    "YTKey": "Local key",
+    "YTRights": "I have permission to download this audio.",
+    "YTStarted": "Download started.",
+    "YTInvalid": "Invalid video URL.",
+    "YTDenied": "Check key, GM and observer session.",
+    "YTSpace": "Insufficient space or quota reached.",
+    "YTFailed": "Audio download or validation failed.",
+    "YTOffline": "Soundstage Downloader unavailable. Check the local service.",
+    "YTRecover": "File saved. Check the collection before importing manually.",
     "DropEffects": "Drop files or folders here or click to add",
     "RemoveGroupConfirm": "Remove this group and move its effects to Ungrouped?",
     "DropTracks": "Drop tracks or folders here or click to add",

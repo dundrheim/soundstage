@@ -7,6 +7,7 @@
     <button type="button" class="ss-btn" data-fx-files>{{localize "SOUNDSTAGE.Import"}}</button>
     <label class="ss-btn">{{localize "SOUNDSTAGE.ImportFolder"}}<input type="file" multiple webkitdirectory data-quick-file hidden></label>
     <button type="button" class="ss-btn" data-quick-url>URL</button>
+    {{#if youtubeEnabled}}<button type="button" class="ss-btn" data-youtube>Import from YouTube</button>{{/if}}
     <button type="button" class="ss-btn" data-action="groupCreate">{{localize "SOUNDSTAGE.NewGroup"}}</button>
   </div>
   {{/if}}

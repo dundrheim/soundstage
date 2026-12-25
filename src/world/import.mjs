@@ -237,7 +237,7 @@ export class ImportManager {
 
 
   // Called on the staged manager. Keep the picker path intact and never upload a copy.
-  registerPath(path, { folderId, categories }) {
+  registerPath(path, { folderId, categories, media }) {
     if (!game.user?.isGM) throw new Error("Permission denied");
     const parsed = new URL(path, "https://foundry.invalid/");
     if (!["https:", "http:"].includes(parsed.protocol) || parsed.username || parsed.password ||
@@ -252,6 +252,11 @@ export class ImportManager {
       id, name: name.replace(/\.[^.]+$/, ""), folderId, categories, tags: [],
       locator: path, origin: "native", ownership: "native", duration: null, metadata: {}
     };
+    if (!existing && media) {
+      const { title, source, videoId, format, size, duration } = media;
+      Object.assign(catalog.assets[id], { name: title.trim().slice(0, 120), duration,
+        metadata: { title, source, videoId, format, size } });
+    }
     return { itemId: name, status: "registered", assetId: id, existing: Boolean(existing) };
   }
 

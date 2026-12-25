@@ -8,6 +8,15 @@
  * - Inputs (range/select) are bound manually in _onRender because they emit input/change, not click.
  */
 
+export function validDownload(item) {
+  return typeof item?.path === 'string' &&
+    /^soundstage-downloads\/[\w-]{11}-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.mp3$/.test(item.path) &&
+    typeof item.videoId === 'string' && item.videoId.length === 11 && item.path.startsWith('soundstage-downloads/' + item.videoId + '-') && item.source === 'https://www.youtube.com/watch?v=' + item.videoId &&
+    item.format === 'mp3' && Number.isSafeInteger(item.size) && item.size > 0 && item.size <= 300000000 &&
+    Number.isFinite(item.duration) && item.duration > 0 && item.duration <= 7200 &&
+    typeof item.title === 'string' && item.title.trim().length > 0 && item.title.length <= 512;
+}
+
 const MODULE_ID = 'soundstage';
 const CONSOLE_TEMPLATE = `modules/${MODULE_ID}/templates/console.hbs`;
 const PARTIAL_TEMPLATES = [
@@ -1009,6 +1018,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
       musicNativePlaylists,
       showGridEdit,
       userIsGM: Boolean(game.user?.isGM),
+      youtubeEnabled: game.user?.isGM && game.user.role === globalThis.CONST?.USER_ROLES?.GAMEMASTER && game.settings.get(MODULE_ID,'youtubeEnabled'),
       folders,
       folderFilter: this._folderFilter ?? '',
       folderFilterName,
@@ -1053,6 +1063,11 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
         callback: path => this._channelImport([], channel, list, null, null, folder, path)
       });
       picker.render({ force: true });
+    });
+    for (const add of root.querySelectorAll('[data-youtube]')) add.addEventListener('click', () => {
+      add.closest('[popover]')?.hidePopover();
+      if (one('.ss-quick')) one('.ss-quick').open = false;
+      return this._youtubeImport();
     });
     for (const add of root.querySelectorAll('[data-quick-url]')) add.addEventListener('click', () => {
       if (one('.ss-quick')) one('.ss-quick').open = false;
@@ -1689,7 +1704,56 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     return files;
   }
 
-  async _channelImport(files, channel, playlistId, assetId = null, url = null, folderId = null, path = null, targetGroup = null) {
+  async _youtubeImport() {
+    if (!this._canEdit() || game.user.role !== CONST.USER_ROLES.GAMEMASTER ||
+        !game.settings.get(MODULE_ID, 'youtubeEnabled')) return;
+    if (!['localhost','127.0.0.1'].includes(location.hostname)) return this._notify('warn','SOUNDSTAGE.YTOffline');
+    const channel = this._activeTab;
+    const playlist = channel === 'music' ? this._activeMusicPlaylistId() : null;
+    const board = this._currentBoardId();
+    const mix = this._currentSession()?.layerState?.activeMixId;
+    const catalog = this.soundstage.worldStore.getCatalog();
+    const target = channel === 'music' ? catalog.playlists[playlist] :
+      channel === 'sfx' ? catalog.soundboards[board] : catalog.ambientMixes[mix];
+    const text = key => this._localize('SOUNDSTAGE.' + key);
+    const input = await foundry.applications.api.DialogV2.prompt({
+      window: {title:'Import from YouTube'},
+      content: '<p>' + foundry.utils.escapeHTML(channel + ' · ' + (target?.name || text('YTDefault'))) +
+        '</p><label>URL<input name="video" type="url" required maxlength="512" autofocus></label>' +
+        '<label>' + text('YTKey') + '<input type="password" name="key" required autocomplete="off" maxlength="64"></label>' +
+        '<label><input type="checkbox" name="rights" required> ' + text('YTRights') + '</label>',
+      ok: {label:'Download & Import', callback: (_,button) => {
+        const fields = button.form.elements;
+        if (fields.rights.checked) return {url:fields.video.value.trim(), key:fields.key.value.trim()};
+      }}, rejectClose:false
+    });
+    if (!input) return;
+    this._notify('info','SOUNDSTAGE.YTStarted');
+    let media;
+    try {
+      const res = await fetch('http://127.0.0.1:31244/import', {
+        method:'POST', credentials:'omit', redirect:'error', referrerPolicy:'no-referrer',
+        headers:{'Content-Type':'application/json',Authorization:'Bearer ' + input.key},
+        body:JSON.stringify({url:input.url, world:game.world.id, user:game.user.id}),
+        signal:AbortSignal.timeout(2410000)
+      });
+      if (!res.ok) {
+        const key = ({400:'YTInvalid',401:'YTDenied',403:'YTDenied',429:'BusyImport',507:'YTSpace'})[res.status];
+        return this._notify('error','SOUNDSTAGE.' + (key || 'YTFailed'));
+      }
+      media = await res.json();
+    } catch { return this._notify('error','SOUNDSTAGE.YTOffline'); }
+    if (!validDownload(media)) return this._notify('error','SOUNDSTAGE.YTFailed');
+    const changed = channel === 'sfx' ? board !== this._currentBoardId() :
+      channel === 'ambience' && mix !== this._currentSession()?.layerState?.activeMixId;
+    if (!changed && game.user.role === CONST.USER_ROLES.GAMEMASTER) {
+      const results = await this._channelImport([],channel,playlist,null,null,null,media.path,null,media);
+      if (results?.some?.(item => item.status === 'registered')) return;
+    }
+    this._notify('warn','SOUNDSTAGE.YTRecover',media.path);
+  }
+
+  async _channelImport(files, channel, playlistId, assetId = null, url = null, folderId = null, path = null, targetGroup = null, media = null) {
     if (!this._canEdit()) return;
     if (this._importing) return this._notify('warn', 'SOUNDSTAGE.BusyImport');
     this._importing = true;
@@ -1748,7 +1812,7 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
             return false;
           });
           const rows = assetId ? [{ assetId, itemId:assetId, status:'registered', existing:true }]
-            : path ? [manager.registerPath(path, opts)]
+            : path ? [manager.registerPath(path, {...opts,media})]
             : url ? [await manager.importUrl(url, opts)]
             : valid.length ? await manager.importFiles(valid, folderId, { ...opts, progress: () => {
               if (progress) progress.textContent = ++count + '/' + files.length;

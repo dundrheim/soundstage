@@ -810,3 +810,30 @@ test("Ambient folder imports prepare an inactive mix, duplicate references reuse
   assert.equal((await importer.updateAmbientLayer(copy.layerId,{image:"javascript:bad"})).success,false);
   assert.equal((await importer.updateAmbientLayer(copy.layerId,{color:"red;display:none"})).success,false);
 });
+
+test("local Downloader results use the three channel import paths and preserve metadata", async t => {
+  const { importer, store, library } = await setup();
+  const prev = globalThis.CONST;
+  globalThis.CONST = { AUDIO_FILE_EXTENSIONS: { mp3: "audio/mpeg" } };
+  t.after(() => { globalThis.CONST = prev; });
+  const { ConsoleUI, validDownload } = await import("../src/ui/console.mjs");
+  const app = new ConsoleUI({ importManager: importer, worldStore: store, library, sessionCoordinator: {} });
+  const videoId = 'sample_1234';
+  const media = { path:'soundstage-downloads/'+videoId+'-12345678-1234-1234-1234-123456789abc.mp3',
+    source:'https://www.youtube.com/watch?v='+videoId, videoId, title:'Rain', duration:12.5, size:25000, format:'mp3' };
+  assert.ok(validDownload(media));
+  assert.ok(!validDownload({...media,path:'../bad.mp3'}));
+  assert.ok(!validDownload({...media,duration:Infinity}));
+  for (const channel of ['music','sfx','ambience']) {
+    const rows = await app._channelImport([],channel,null,null,null,null,media.path,null,media);
+    assert.equal(rows?.[0]?.status,'registered');
+  }
+  const catalog = store.getCatalog();
+  const [asset] = Object.values(catalog.assets);
+  assert.equal(asset.name,'Rain');
+  assert.equal(asset.metadata.videoId,videoId);
+  assert.equal(asset.duration,12.5);
+  assert.deepEqual(asset.categories,['music','sfx','ambience']);
+  for (const key of ['sfxButtons','ambientLayers','playlistEntries'])
+    assert.ok(Object.values(catalog[key]).some(item=>item.assetId===asset.id));
+});

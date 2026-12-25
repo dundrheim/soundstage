@@ -15,6 +15,11 @@ export const SoundstageSettings = {
   register() {
     const { ObjectField, ArrayField, StringField, NumberField, BooleanField } = fields();
 
+    game.settings.register("soundstage", "youtubeEnabled", {
+      name: "SOUNDSTAGE.YTEnable", scope: "world", config: true, restricted: true,
+      type: new BooleanField({ initial: false }), default: false
+    });
+
     // World-scoped settings (catalog, policy)
     game.settings.register("soundstage", "catalog", {
       name: "soundstage.settings.catalog.name",
