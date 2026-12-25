@@ -170,6 +170,71 @@ export const Soundstage = {
       if (this.consoleUI?.rendered) this.consoleUI.render();
     };
 
+    const mod = game.modules?.get?.("soundstage");
+    if (mod) {
+      mod.api = Object.freeze({
+        apiVersion: "1.0.0",
+        openConsole: () => this.openConsole(),
+        toggleConsole: () => this.toggleConsole(),
+        stopAll: () => this.soundscapeDirector?.stopAll?.(),
+        director: Object.freeze({
+          apiVersion: "1.0.0",
+          moduleId: "soundstage",
+          title: "Soundstage",
+          domain: "audio",
+          capabilities: Object.freeze(["open", "summary", "actions", "audioControl"]),
+          open: async () => {
+            this.openConsole();
+            return { ok: true, data: undefined };
+          },
+          getSummary: async () => {
+            const st = this.sessionCoordinator?.getSessionState?.();
+            const suspended = Boolean(st?.suspended);
+            return {
+              ok: true,
+              data: {
+                moduleId: "soundstage",
+                status: "ready",
+                headline: suspended ? "Audio suspended" : "Audio ready",
+                meta: st?.transportState?.playlistId ? "Playlist active" : "No active playlist",
+                badge: suspended ? "warning" : "neutral"
+              }
+            };
+          },
+          listActions: async (ctx) => {
+            if (!(ctx?.user ?? game.user)?.isGM) return { ok: true, data: [] };
+            return {
+              ok: true,
+              data: [
+                { id: "openConsole", label: "Open Soundstage", gmOnly: true, capability: "open" },
+                { id: "stopAll", label: "Stop all audio", gmOnly: true, capability: "audioControl", destructive: true }
+              ]
+            };
+          },
+          executeAction: async (actionId, params = {}, ctx) => {
+            if (!(ctx?.user ?? game.user)?.isGM) {
+              return { ok: false, error: { code: "PERMISSION_DENIED", message: "GM permission required.", retryable: false } };
+            }
+            if (actionId === "openConsole") {
+              this.openConsole();
+              return { ok: true, data: { opened: true } };
+            }
+            if (actionId === "stopAll") {
+              await this.soundscapeDirector?.stopAll?.();
+              return { ok: true, data: { stopped: true } };
+            }
+            if (actionId === "playPlaylist" && params.playlistId) {
+              const res = await this.soundscapeDirector?.setManualMusic?.(String(params.playlistId), params.entryId ?? null);
+              return res?.success === false
+                ? { ok: false, error: { code: "INVALID_PARAMS", message: res.error || "Playlist unavailable", retryable: false } }
+                : { ok: true, data: { playlistId: String(params.playlistId) } };
+            }
+            return { ok: false, error: { code: "INVALID_PARAMS", message: `Unknown action: ${actionId}`, retryable: false } };
+          }
+        })
+      });
+    }
+
     console.log('Soundstage | Ready');
   },
 
