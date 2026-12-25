@@ -1,0 +1,1616 @@
+/* NarrativeUI v0.3.0 (version-scoped [data-nui-version="0.3"]) */
+
+/* Cascade order: nui-tokens -> nui-base -> nui-components -> nui-layouts -> nui-themes (unlayered so .nui-root beats unlayered Foundry/module element selectors) */
+
+/* === nui-tokens === */
+/* --- src/tokens/primitives.css --- */
+/* NarrativeUI v0.1 — Primitive tokens (prefix: --nui-*) */
+/* Strict 4px spacing scale, calm typography, zero arbitrary values. */
+
+.nui-root[data-nui-version="0.3"] {
+  /* Spacing (4px base grid) */
+  --nui-space-0: 0;
+  --nui-space-0_5: 2px;
+  --nui-space-1: 4px;
+  --nui-space-2: 8px;
+  --nui-space-3: 12px;
+  --nui-space-4: 16px;
+  --nui-space-5: 20px;
+  --nui-space-6: 24px;
+  --nui-space-8: 32px;
+
+  /* Typography */
+  --nui-font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --nui-font-mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --nui-text-xs: 11px;
+  --nui-text-sm: 12px;
+  --nui-text-base: 13px;
+  --nui-text-md: 14px;
+  --nui-text-lg: 16px;
+  --nui-text-xl: 20px;
+
+  --nui-weight-regular: 400;
+  --nui-weight-medium: 500;
+  --nui-weight-semibold: 600;
+
+  --nui-leading-tight: 1.25;
+  --nui-leading-normal: 1.45;
+  --nui-leading-relaxed: 1.6;
+
+  /* Radii (nested-friendly) */
+  --nui-radius-xs: 4px;
+  --nui-radius-sm: 6px;
+  --nui-radius-md: 8px;
+  --nui-radius-lg: 12px;
+  --nui-radius-pill: 9999px;
+
+  /* Opacity */
+  --nui-opacity-disabled: 0.48;
+  --nui-opacity-muted: 0.68;
+  --nui-opacity-backdrop: 0.62;
+
+  /* Motion */
+  --nui-ease: cubic-bezier(0.2, 0, 0, 1);
+  --nui-duration-fast: 120ms;
+  --nui-duration-base: 180ms;
+
+  /* Z-index */
+  --nui-z-base: 0;
+  --nui-z-sticky: 10;
+  --nui-z-popover: 30;
+  --nui-z-modal: 50;
+  --nui-z-toast: 70;
+}
+
+/* --- src/tokens/semantics.css --- */
+/* NarrativeUI v0.1 — Semantic tokens (default: Narrative Dark) */
+
+.nui-root[data-nui-version="0.3"] {
+  color-scheme: dark;
+
+  /* Neutral graphite ramp */
+  --nui-bg-canvas: #121417;
+  --nui-bg-surface: #181b20;
+  --nui-bg-elevated: #20242b;
+  --nui-bg-hover: #252a33;
+  --nui-bg-active: #2b313c;
+  --nui-bg-input: #14171c;
+
+  /* Text hierarchy (3 roles) */
+  --nui-fg-primary: #f0eee9;
+  --nui-fg-secondary: #b9b8b2;
+  --nui-fg-muted: #8a8b87;
+
+  /* Quiet hairline borders */
+  --nui-border-subtle: rgba(240, 238, 233, 0.08);
+  --nui-border-default: rgba(240, 238, 233, 0.13);
+  --nui-border-strong: rgba(240, 238, 233, 0.22);
+
+  /* Single brass accent (WCAG AA >= 4.5:1 with dark ink) */
+  --nui-accent: #c88a42;
+  --nui-accent-hover: #d69a53;
+  --nui-accent-ink: #16130f;
+  --nui-accent-soft: rgba(200, 138, 66, 0.14);
+  --nui-accent-border: rgba(200, 138, 66, 0.42);
+  --nui-accent-text: #dfab68;
+
+  /* Toned-down semantic states */
+  --nui-success: #4f9e73;
+  --nui-success-soft: rgba(79, 158, 115, 0.14);
+  --nui-success-text: #7cc49b;
+
+  --nui-warning: #c9923d;
+  --nui-warning-soft: rgba(201, 146, 61, 0.14);
+  --nui-warning-text: #e0b46b;
+
+  --nui-danger: #c45454;
+  --nui-danger-hover: #d36363;
+  --nui-danger-ink: #1a0c0c;
+  --nui-danger-soft: rgba(196, 84, 84, 0.14);
+  --nui-danger-border: rgba(196, 84, 84, 0.45);
+  --nui-danger-text: #e08282;
+
+  /* Focus ring & elevation */
+  --nui-focus-ring: 0 0 0 2px #121417, 0 0 0 4px #dfab68;
+  --nui-shadow-panel: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --nui-backdrop: rgba(8, 10, 12, var(--nui-opacity-backdrop));
+
+  /* Density (default: comfortable) */
+  --nui-density-pad-y: var(--nui-space-2);
+  --nui-density-pad-x: var(--nui-space-3);
+  --nui-density-gap: var(--nui-space-2);
+  --nui-row-h: 36px;
+}
+
+.nui-root[data-nui-version="0.3"][data-nui-density="compact"] {
+  --nui-density-pad-y: var(--nui-space-1);
+  --nui-density-pad-x: var(--nui-space-2);
+  --nui-density-gap: var(--nui-space-1);
+  --nui-row-h: 32px;
+}
+
+/* --- src/tokens/components.css --- */
+/* NarrativeUI v0.1 — Component-level tokens */
+
+.nui-root[data-nui-version="0.3"] {
+  --nui-btn-h-sm: 28px;
+  --nui-btn-h-md: 32px;
+  --nui-input-h: 32px;
+  --nui-toolbar-h: 44px;
+  --nui-sidebar-w: 224px;
+  --nui-sidebar-w-compact: 184px;
+  --nui-tab-h: 36px;
+  --nui-switch-w: 32px;
+  --nui-switch-h: 18px;
+  --nui-icon-size: 16px;
+  --nui-dialog-max-w: 440px;
+}
+
+/* === nui-base === */
+/* --- src/base/reset.css --- */
+/* NarrativeUI v0.1 — Scoped base reset (zero leakage outside .nui-root) */
+
+.nui-root {
+  font-family: var(--nui-font-sans);
+  font-size: var(--nui-text-base);
+  line-height: var(--nui-leading-normal);
+  color: var(--nui-fg-primary);
+  background: var(--nui-bg-canvas);
+  box-sizing: border-box;
+  -webkit-font-smoothing: antialiased;
+}
+
+.nui-root *,
+.nui-root *::before,
+.nui-root *::after {
+  box-sizing: border-box;
+}
+
+.nui-root :is(h1, h2, h3, h4, p, ul, ol) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+}
+
+.nui-root :is(ul, ol) {
+  list-style: none;
+}
+
+.nui-root :is(button, input, select, textarea) {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  margin: 0;
+  box-shadow: none;
+  text-shadow: none;
+}
+
+.nui-root :is(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: var(--nui-focus-ring);
+}
+
+.nui-root .nui-icon {
+  width: var(--nui-icon-size);
+  height: var(--nui-icon-size);
+  flex: 0 0 var(--nui-icon-size);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nui-root .nui-num {
+  font-variant-numeric: tabular-nums;
+  font-family: var(--nui-font-mono);
+}
+
+.nui-root .nui-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.nui-root [hidden] {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nui-root *,
+  .nui-root *::before,
+  .nui-root *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* === nui-components === */
+/* --- src/components/button.css --- */
+/* NarrativeUI v0.1 — Component #1: Button */
+
+.nui-root .nui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--nui-space-2);
+  height: var(--nui-btn-h-md);
+  padding: 0 var(--nui-space-3);
+  border: 1px solid var(--nui-border-default);
+  border-radius: var(--nui-radius-sm);
+  background: var(--nui-bg-elevated);
+  color: var(--nui-fg-primary);
+  font-size: var(--nui-text-sm);
+  font-weight: var(--nui-weight-medium);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--nui-duration-fast) var(--nui-ease),
+    border-color var(--nui-duration-fast) var(--nui-ease),
+    color var(--nui-duration-fast) var(--nui-ease),
+    transform var(--nui-duration-fast) var(--nui-ease);
+}
+
+.nui-root .nui-btn:hover:not(:disabled) {
+  background: var(--nui-bg-hover);
+  border-color: var(--nui-border-strong);
+}
+
+.nui-root .nui-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.nui-root .nui-btn--sm {
+  height: var(--nui-btn-h-sm);
+  padding: 0 var(--nui-space-2);
+  gap: var(--nui-space-1);
+}
+
+.nui-root .nui-btn--icon {
+  width: var(--nui-btn-h-md);
+  padding: 0;
+}
+
+.nui-root .nui-btn--icon.nui-btn--sm {
+  width: var(--nui-btn-h-sm);
+}
+
+.nui-root .nui-btn--primary {
+  background: var(--nui-accent);
+  border-color: var(--nui-accent);
+  color: var(--nui-accent-ink);
+}
+
+.nui-root .nui-btn--primary:hover:not(:disabled) {
+  background: var(--nui-accent-hover);
+  border-color: var(--nui-accent-hover);
+}
+
+.nui-root .nui-btn--ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--nui-fg-secondary);
+}
+
+.nui-root .nui-btn--ghost:hover:not(:disabled) {
+  background: var(--nui-bg-hover);
+  border-color: transparent;
+  color: var(--nui-fg-primary);
+}
+
+.nui-root .nui-btn--danger {
+  background: var(--nui-danger);
+  border-color: var(--nui-danger);
+  color: var(--nui-danger-ink);
+}
+
+.nui-root .nui-btn--danger:hover:not(:disabled) {
+  background: var(--nui-danger-hover);
+  border-color: var(--nui-danger-hover);
+}
+
+.nui-root .nui-btn--danger-outline {
+  background: transparent;
+  border-color: var(--nui-danger-border);
+  color: var(--nui-danger-text);
+}
+
+.nui-root .nui-btn--danger-outline:hover:not(:disabled) {
+  background: var(--nui-danger-soft);
+}
+
+.nui-root .nui-btn:disabled,
+.nui-root .nui-btn[aria-disabled="true"] {
+  opacity: var(--nui-opacity-disabled);
+  cursor: not-allowed;
+}
+
+.nui-root .nui-btn--loading {
+  cursor: progress;
+}
+
+.nui-root .nui-btn--loading::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: var(--nui-radius-pill);
+  animation: nui-spin 700ms linear infinite;
+}
+
+/* --- src/components/input.css --- */
+/* NarrativeUI v0.1 — Component #2: Input / Search + Kbd hint */
+
+.nui-root .nui-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nui-space-1);
+  min-width: 0;
+}
+
+.nui-root .nui-label {
+  font-size: var(--nui-text-sm);
+  font-weight: var(--nui-weight-medium);
+  color: var(--nui-fg-secondary);
+}
+
+.nui-root .nui-hint {
+  font-size: var(--nui-text-xs);
+  color: var(--nui-fg-muted);
+}
+
+.nui-root .nui-field-error {
+  font-size: var(--nui-text-xs);
+  color: var(--nui-danger-text);
+}
+
+.nui-root .nui-input,
+.nui-root .nui-textarea {
+  width: 100%;
+  min-width: 0;
+  height: var(--nui-input-h);
+  padding: 0 var(--nui-space-3);
+  border: 1px solid var(--nui-border-default);
+  border-radius: var(--nui-radius-sm);
+  background: var(--nui-bg-input);
+  color: var(--nui-fg-primary);
+  font-size: var(--nui-text-base);
+  transition:
+    border-color var(--nui-duration-fast) var(--nui-ease),
+    background-color var(--nui-duration-fast) var(--nui-ease);
+}
+
+.nui-root .nui-textarea {
+  height: auto;
+  min-height: 76px;
+  padding: var(--nui-space-2) var(--nui-space-3);
+  resize: vertical;
+}
+
+.nui-root .nui-input::placeholder,
+.nui-root .nui-textarea::placeholder {
+  color: var(--nui-fg-muted);
+}
+
+.nui-root .nui-input:hover:not(:disabled),
+.nui-root .nui-textarea:hover:not(:disabled) {
+  border-color: var(--nui-border-strong);
+}
+
+.nui-root .nui-input:focus-visible,
+.nui-root .nui-textarea:focus-visible {
+  border-color: var(--nui-accent-border);
+}
+
+.nui-root .nui-input[aria-invalid="true"],
+.nui-root .nui-textarea[aria-invalid="true"] {
+  border-color: var(--nui-danger-border);
+}
+
+.nui-root .nui-input:disabled,
+.nui-root .nui-textarea:disabled {
+  opacity: var(--nui-opacity-disabled);
+  cursor: not-allowed;
+}
+
+/* Search wrapper */
+.nui-root .nui-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.nui-root .nui-search > .nui-icon {
+  position: absolute;
+  left: var(--nui-space-2);
+  color: var(--nui-fg-muted);
+  pointer-events: none;
+}
+
+.nui-root .nui-search .nui-input {
+  padding-left: var(--nui-space-8);
+  padding-right: var(--nui-space-8);
+}
+
+.nui-root .nui-search-clear {
+  position: absolute;
+  right: var(--nui-space-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--nui-radius-xs);
+  background: transparent;
+  color: var(--nui-fg-muted);
+  cursor: pointer;
+}
+
+.nui-root .nui-search-clear:hover {
+  background: var(--nui-bg-hover);
+  color: var(--nui-fg-primary);
+}
+
+.nui-root .nui-kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--nui-space-1);
+  border: 1px solid var(--nui-border-default);
+  border-radius: var(--nui-radius-xs);
+  background: var(--nui-bg-elevated);
+  color: var(--nui-fg-muted);
+  font-family: var(--nui-font-mono);
+  font-size: var(--nui-text-xs);
+  line-height: 1;
+}
+
+/* --- src/components/select.css --- */
+/* NarrativeUI v0.1 — Component #3: Select */
+
+.nui-root .nui-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.nui-root .nui-select {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: var(--nui-input-h);
+  padding: 0 var(--nui-space-8) 0 var(--nui-space-3);
+  border: 1px solid var(--nui-border-default);
+  border-radius: var(--nui-radius-sm);
+  background: var(--nui-bg-input);
+  color: var(--nui-fg-primary);
+  font-size: var(--nui-text-sm);
+  cursor: pointer;
+  transition:
+    border-color var(--nui-duration-fast) var(--nui-ease),
+    background-color var(--nui-duration-fast) var(--nui-ease);
+}
+
+.nui-root .nui-select:hover:not(:disabled) {
+  border-color: var(--nui-border-strong);
+  background: var(--nui-bg-surface);
+}
+
+.nui-root .nui-select:disabled {
+  opacity: var(--nui-opacity-disabled);
+  cursor: not-allowed;
+}
+
+.nui-root .nui-select-wrap::after {
+  content: "";
+  position: absolute;
+  right: var(--nui-space-3);
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--nui-fg-muted);
+  border-bottom: 1.5px solid var(--nui-fg-muted);
+  transform: translateY(-2px) rotate(45deg);
+  pointer-events: none;
+}
+
+.nui-root .nui-select option {
+  background: var(--nui-bg-surface);
+  color: var(--nui-fg-primary);
+}
+
+/* --- src/components/toggle.css --- */
+/* NarrativeUI v0.1 — Component #4: Toggle (switch) */
+
+.nui-root .nui-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nui-space-3);
+  min-height: var(--nui-row-h);
+}
+
+.nui-root .nui-toggle-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nui-root .nui-toggle-title {
+  font-size: var(--nui-text-base);
+  color: var(--nui-fg-primary);
+}
+
+.nui-root .nui-toggle-desc {
+  font-size: var(--nui-text-xs);
+  color: var(--nui-fg-muted);
+}
+
+.nui-root .nui-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  width: var(--nui-switch-w);
+  height: var(--nui-switch-h);
+  padding: 2px;
+  border: 1px solid var(--nui-border-default);
+  border-radius: var(--nui-radius-pill);
+  background: var(--nui-bg-input);
+  cursor: pointer;
+  transition:
+    background-color var(--nui-duration-fast) var(--nui-ease),
+    border-color var(--nui-duration-fast) var(--nui-ease);
+}
+
+.nui-root .nui-switch::after {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: var(--nui-radius-pill);
+  background: var(--nui-fg-secondary);
+  transition:
+    transform var(--nui-duration-fast) var(--nui-ease),
+    background-color var(--nui-duration-fast) var(--nui-ease);
+}
+
+.nui-root .nui-switch[aria-checked="true"] {
+  background: var(--nui-accent);
+  border-color: var(--nui-accent);
+}
+
+.nui-root .nui-switch[aria-checked="true"]::after {
+  transform: translateX(14px);
+  background: var(--nui-accent-ink);
+}
+
+.nui-root .nui-switch:disabled {
+  opacity: var(--nui-opacity-disabled);
+  cursor: not-allowed;
+}
+
+/* --- src/components/toolbar.css --- */
+/* NarrativeUI v0.1 — Component #5: Toolbar */
+
+.nui-root .nui-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--nui-space-2);
+  min-height: var(--nui-toolbar-h);
+  padding: var(--nui-space-2) var(--nui-space-4);
+  border-bottom: 1px solid var(--nui-border-subtle);
+  background: var(--nui-bg-surface);
+  flex-wrap: wrap;
+}
+
+.nui-root .nui-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nui-space-1);
+  min-width: 0;
+}
+
+.nui-root .nui-toolbar-title {
+  font-size: var(--nui-text-md);
+  font-weight: var(--nui-weight-semibold);
+  color: var(--nui-fg-primary);
+  white-space: nowrap;
+}
+
+.nui-root .nui-toolbar-spacer {
+  flex: 1 1 auto;
+}
+
+.nui-root .nui-toolbar-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--nui-border-subtle);
+  flex: 0 0 1px;
+}
+
+/* --- src/components/tabs.css --- */
+/* NarrativeUI v0.1 — Component #6: Tabs */
+
+.nui-root .nui-tabs {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.nui-root .nui-tablist {
+  display: flex;
+  align-items: center;
+  gap: var(--nui-space-1);
+  padding: 0 var(--nui-space-4);
+  border-bottom: 1px solid var(--nui-border-subtle);
+  overflow-x: auto;
+}
+
+.nui-root .nui-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nui-space-2);
+  height: var(--nui-tab-h);
+  padding: 0 var(--nui-space-3);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--nui-fg-secondary);
+  font-size: var(--nui-text-sm);
+  font-weight: var(--nui-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--nui-duration-fast) var(--nui-ease),
+    border-color var(--nui-duration-fast) var(--nui-ease);
+}
+
+.nui-root .nui-tab:hover {
+  color: var(--nui-fg-primary);
+}
+
+.nui-root .nui-tab[aria-selected="true"] {
+  color: var(--nui-fg-primary);
+  border-bottom-color: var(--nui-accent);
+}
+
+.nui-root .nui-tabpanel {
+  padding: var(--nui-space-4);
+  min-width: 0;
+}
+
+/* --- src/components/sidebar.css --- */
+/* NarrativeUI v0.1 — Component #7: Sidebar / Nav */
+
+.nui-root .nui-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nui-space-4);
+  padding: var(--nui-space-4) var(--nui-space-2);
+  background: var(--nui-bg-surface);
+  border-right: 1px solid var(--nui-border-subtle);
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.nui-root .nui-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nui-space-0_5);
+}
+
+.nui-root .nui-nav-label {
+  padding: 0 var(--nui-space-2) var(--nui-space-1);
+  font-size: var(--nui-text-xs);
+  font-weight: var(--nui-weight-medium);
+  color: var(--nui-fg-muted);
+}
+
+.nui-root .nui-nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--nui-space-2);
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--nui-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--nui-radius-sm);
+  background: transparent;
+  color: var(--nui-fg-secondary);
+  font-size: var(--nui-text-sm);
+  font-weight: var(--nui-weight-medium);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--nui-duration-fast) var(--nui-ease),
+    color var(--nui-duration-fast) var(--nui-ease),
+    border-color var(--nui-duration-fast) var(--nui-ease);
+}
+
+.nui-root .nui-nav-item:hover {
+  background: var(--nui-bg-hover);
+  color: var(--nui-fg-primary);
+}
+
+.nui-root .nui-nav-item[aria-current="page"],
+.nui-root .nui-nav-item.is-active {
+  background: var(--nui-bg-elevated);
+  border-color: var(--nui-border-default);
+  color: var(--nui-fg-primary);
+}
+
+.nui-root .nui-nav-item[aria-current="page"] .nui-icon,
+.nui-root .nui-nav-item.is-active .nui-icon {
+  color: var(--nui-accent-text);
+}
+
+.nui-root .nui-nav-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nui-root .nui-nav-meta {
+  flex: 0 0 auto;
+  font-family: var(--nui-font-mono);
+  font-size: var(--nui-text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--nui-fg-muted);
+}
+
+/* --- src/components/list.css --- */
+/* NarrativeUI v0.1 — Component #8: List / Row */
+
+.nui-root .nui-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--nui-border-subtle);
+  border-radius: var(--nui-radius-md);
+  background: var(--nui-bg-surface);
+  overflow: hidden;
+}
+
+.nui-root .nui-row {
+  display: flex;
+  align-items: center;
+  gap: var(--nui-space-3);
+  min-height: var(--nui-row-h);
+  padding: var(--nui-density-pad-y) var(--nui-density-pad-x);
+  border-bottom: 1px solid var(--nui-border-subtle);
+  color: var(--nui-fg-primary);
+  transition: background-color var(--nui-duration-fast) var(--nui-ease);
+}
+
+.nui-root .nui-row:last-child {
+  border-bottom: 0;
+}
+
+.nui-root .nui-row--interactive {
+  cursor: pointer;
+}
+
+.nui-root .nui-row--interactive:hover {
+  background: var(--nui-bg-hover);
+}
+
+.nui-root .nui-row.is-selected,
+.nui-root .nui-row[aria-selected="true"] {
+  background: var(--nui-accent-soft);
+}
+
+.nui-root .nui-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.nui-root .nui-row-title {
+  font-size: var(--nui-text-base);
+  font-weight: var(--nui-weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nui-root .nui-row-sub {
+  font-size: var(--nui-text-xs);
+  color: var(--nui-fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nui-root .nui-row-meta {
+  flex: 0 0 auto;
+  font-size: var(--nui-text-xs);
+  color: var(--nui-fg-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.nui-root .nui-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nui-space-1);
+  flex: 0 0 auto;
+}
+
+/* --- src/components/badge.css --- */
+/* NarrativeUI v0.1 — Component #9: Badge / Tag */
+
+.nui-root .nui-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nui-space-1);
+  height: 20px;
+  padding: 0 var(--nui-space-2);
+  border: 1px solid var(--nui-border-default);
+  border-radius: var(--nui-radius-xs);
+  background: var(--nui-bg-elevated);
+  color: var(--nui-fg-secondary);
+  font-size: var(--nui-text-xs);
+  font-weight: var(--nui-weight-medium);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.nui-root .nui-badge--accent {
+  background: var(--nui-accent-soft);
+  border-color: var(--nui-accent-border);
+  color: var(--nui-accent-text);
+}
+
+.nui-root .nui-badge--success {
+  background: var(--nui-success-soft);
+  border-color: transparent;
+  color: var(--nui-success-text);
+}
+
+.nui-root .nui-badge--warning {
+  background: var(--nui-warning-soft);
+  border-color: transparent;
+  color: var(--nui-warning-text);
+}
+
+.nui-root .nui-badge--danger {
+  background: var(--nui-danger-soft);
+  border-color: var(--nui-danger-border);
+  color: var(--nui-danger-text);
+}
+
+.nui-root .nui-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--nui-radius-pill);
+  background: currentColor;
+  flex: 0 0 6px;
+}
+
+.nui-root .nui-tag-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--nui-radius-xs);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.nui-root .nui-tag-remove:hover {
+  background: var(--nui-bg-hover);
+}
+
+/* --- src/components/state.css --- */
+/* NarrativeUI v0.1 — Component #10: Empty / Loading / Error State */
+
+@keyframes nui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.nui-root .nui-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--nui-space-2);
+  padding: var(--nui-space-6) var(--nui-space-4);
+  border: 1px dashed var(--nui-border-default);
+  border-radius: var(--nui-radius-md);
+  background: var(--nui-bg-surface);
+  text-align: center;
+}
+
+.nui-root .nui-state--error {
+  border-style: solid;
+  border-color: var(--nui-danger-border);
+  background: var(--nui-danger-soft);
+}
+
+.nui-root .nui-state-title {
+  font-size: var(--nui-text-md);
+  font-weight: var(--nui-weight-medium);
+  color: var(--nui-fg-primary);
+}
+
+.nui-root .nui-state-desc {
+  max-width: 38ch;
+  font-size: var(--nui-text-sm);
+  color: var(--nui-fg-secondary);
+}
+
+.nui-root .nui-state--error .nui-state-title {
+  color: var(--nui-danger-text);
+}
+
+.nui-root .nui-state-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nui-space-2);
+  margin-top: var(--nui-space-1);
+}
+
+.nui-root .nui-spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--nui-border-strong);
+  border-top-color: var(--nui-accent);
+  border-radius: var(--nui-radius-pill);
+  animation: nui-spin 700ms linear infinite;
+}
+
+/* --- src/components/dialog.css --- */
+/* NarrativeUI v0.1 — Component #11: Dialog / Confirm (DialogV2 & <dialog> safe) */
+
+.nui-root .nui-dialog {
+  width: min(var(--nui-dialog-max-w), calc(100% - var(--nui-space-6)));
+  padding: 0;
+  border: 1px solid var(--nui-border-strong);
+  border-radius: var(--nui-radius-lg);
+  background: var(--nui-bg-surface);
+  color: var(--nui-fg-primary);
+  box-shadow: var(--nui-shadow-panel);
+  overflow: hidden;
+}
+
+.nui-root .nui-dialog::backdrop {
+  background: var(--nui-backdrop);
+}
+
+.nui-root .nui-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nui-space-2);
+  padding: var(--nui-space-4);
+  border-bottom: 1px solid var(--nui-border-subtle);
+}
+
+.nui-root .nui-dialog-title {
+  font-size: var(--nui-text-md);
+  font-weight: var(--nui-weight-semibold);
+}
+
+.nui-root .nui-dialog-body {
+  padding: var(--nui-space-4);
+  font-size: var(--nui-text-base);
+  line-height: var(--nui-leading-relaxed);
+  color: var(--nui-fg-secondary);
+}
+
+.nui-root .nui-dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--nui-space-2);
+  padding: var(--nui-space-3) var(--nui-space-4);
+  border-top: 1px solid var(--nui-border-subtle);
+  background: var(--nui-bg-elevated);
+}
+
+/* --- src/components/split-view.css --- */
+/* NarrativeUI v0.2 — Split View (responsive 2-pane layout) */
+.nui-root .nui-split {
+  display: grid;
+  grid-template-columns: minmax(220px, var(--nui-split-aside-width, 280px)) minmax(0, 1fr);
+  gap: var(--nui-space-3, 12px);
+  min-height: 0;
+  height: 100%;
+}
+
+.nui-root .nui-split.nui-split-end {
+  grid-template-columns: minmax(0, 1fr) minmax(240px, var(--nui-split-aside-width, 300px));
+}
+
+.nui-root .nui-split-pane,
+.nui-root .nui-split-aside {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.nui-root .nui-split-aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nui-space-2, 8px);
+  background: var(--nui-surface-subtle, rgba(255, 255, 255, 0.03));
+  border: 1px solid var(--nui-border-subtle, rgba(255, 255, 255, 0.1));
+  border-radius: var(--nui-radius-md, 6px);
+  padding: var(--nui-space-2, 8px);
+}
+
+@media (max-width: 640px) {
+  .nui-root .nui-split,
+  .nui-root .nui-split.nui-split-end {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* --- src/components/inspector.css --- */
+/* NarrativeUI v0.2 — Inspector Panel */
+.nui-root .nui-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nui-space-3, 12px);
+  background: var(--nui-surface-elevated, var(--nui-surface, #161b22));
+  border: 1px solid var(--nui-border-subtle, rgba(255, 255, 255, 0.12));
+  border-radius: var(--nui-radius-md, 6px);
+  padding: var(--nui-space-3, 12px);
+  min-width: 0;
+}
+
+.nui-root .nui-inspector-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nui-space-2, 8px);
+  padding-top: var(--nui-space-2, 8px);
+  border-top: 1px solid var(--nui-border-subtle, rgba(255, 255, 255, 0.08));
+}
+
+.nui-root .nui-inspector-section:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.nui-root .nui-inspector-row {
+  display: grid;
+  grid-template-columns: minmax(84px, 38%) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--nui-space-2, 8px);
+  font-size: var(--nui-font-size-sm, 0.8125rem);
+}
+
+.nui-root .nui-inspector-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--nui-space-2, 8px);
+  margin-top: auto;
+  padding-top: var(--nui-space-2, 8px);
+  border-top: 1px solid var(--nui-border-subtle, rgba(255, 255, 255, 0.08));
+}
+
+/* --- src/components/picker.css --- */
+/* NarrativeUI v0.2 — Entity / Template Picker */
+.nui-root .nui-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nui-space-2, 8px);
+  min-width: 0;
+}
+
+.nui-root .nui-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--nui-space-2, 8px);
+}
+
+.nui-root .nui-picker-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--nui-space-1, 4px);
+  padding: var(--nui-space-2, 8px) var(--nui-space-3, 12px);
+  border: 1px solid var(--nui-border-subtle, rgba(255, 255, 255, 0.14));
+  border-radius: var(--nui-radius-md, 6px);
+  background: var(--nui-surface-subtle, rgba(255, 255, 255, 0.03));
+  color: var(--nui-text, inherit);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.nui-root .nui-picker-card:hover {
+  border-color: var(--nui-accent, #c88a42);
+}
+
+.nui-root .nui-picker-card.is-selected {
+  border-color: var(--nui-accent, #c88a42);
+  background: var(--nui-accent-soft, rgba(200, 138, 66, 0.16));
+}
+
+/* --- src/components/ai-card.css --- */
+/* NarrativeUI v0.2 — AI Suggestion Card (manual opt-in, clearly attributed) */
+.nui-root .nui-ai-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nui-space-2, 8px);
+  padding: var(--nui-space-3, 12px);
+  border: 1px solid var(--nui-border-accent, var(--nui-accent, #c88a42));
+  border-radius: var(--nui-radius-md, 6px);
+  background: var(--nui-surface-elevated, var(--nui-surface, #161b22));
+  color: var(--nui-text, inherit);
+}
+
+.nui-root .nui-ai-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nui-space-2, 8px);
+  font-size: var(--nui-font-size-sm, 0.8125rem);
+  font-weight: 600;
+}
+
+.nui-root .nui-ai-status {
+  font-size: var(--nui-font-size-xs, 0.75rem);
+  color: var(--nui-text-muted, rgba(255, 255, 255, 0.68));
+}
+
+.nui-root .nui-ai-body {
+  font-size: var(--nui-font-size-sm, 0.8125rem);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.nui-root .nui-ai-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--nui-space-2, 8px);
+}
+
+/* --- src/components/tree.css --- */
+/* NarrativeUI v0.3 — Hierarchical Tree */
+.nui-root .nui-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.nui-root .nui-tree-node {
+  display: flex;
+  flex-direction: column;
+}
+
+.nui-root .nui-tree-row {
+  display: flex;
+  align-items: center;
+  gap: var(--nui-space-2, 8px);
+  padding: var(--nui-space-1, 4px) var(--nui-space-2, 8px);
+  border-radius: var(--nui-radius-sm, 4px);
+  color: var(--nui-text, inherit);
+  cursor: pointer;
+}
+
+.nui-root .nui-tree-row:hover {
+  background: var(--nui-surface-subtle, rgba(255, 255, 255, 0.05));
+}
+
+.nui-root .nui-tree-row.is-active {
+  background: var(--nui-accent-soft, rgba(200, 138, 66, 0.16));
+  color: var(--nui-text, inherit);
+}
+
+.nui-root .nui-tree-children {
+  padding-left: var(--nui-space-4, 16px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nui-root .nui-tree-toggle {
+  background: transparent;
+  border: 0;
+  color: var(--nui-text-muted, rgba(255, 255, 255, 0.65));
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+/* --- src/components/dnd.css --- */
+/* NarrativeUI v0.3 — Drag and Drop Affords */
+.nui-root .nui-draggable {
+  cursor: grab;
+  user-select: none;
+}
+
+.nui-root .nui-draggable:active {
+  cursor: grabbing;
+}
+
+.nui-root .nui-dropzone {
+  border: 1px dashed var(--nui-border-subtle, rgba(255, 255, 255, 0.2));
+  border-radius: var(--nui-radius-md, 6px);
+  padding: var(--nui-space-3, 12px);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.nui-root .nui-dropzone.is-over {
+  border-color: var(--nui-accent, #c88a42);
+  background: var(--nui-accent-soft, rgba(200, 138, 66, 0.12));
+}
+
+/* --- src/components/audio-player.css --- */
+/* NarrativeUI v0.3 — Compact Audio Player Bar */
+.nui-root .nui-audio-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--nui-space-2, 8px);
+  padding: var(--nui-space-2, 8px) var(--nui-space-3, 12px);
+  background: var(--nui-surface-elevated, var(--nui-surface, #161b22));
+  border: 1px solid var(--nui-border-subtle, rgba(255, 255, 255, 0.12));
+  border-radius: var(--nui-radius-md, 6px);
+}
+
+.nui-root .nui-audio-track {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--nui-font-size-sm, 0.8125rem);
+}
+
+.nui-root .nui-audio-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--nui-space-1, 4px);
+}
+
+.nui-root .nui-audio-meter {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--nui-surface-subtle, rgba(255, 255, 255, 0.12));
+  overflow: hidden;
+}
+
+/* --- src/components/media-viewer.css --- */
+/* NarrativeUI v0.3 — Media Viewer Frame */
+.nui-root .nui-media-frame {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nui-space-2, 8px);
+  margin: 0;
+  padding: var(--nui-space-2, 8px);
+  background: var(--nui-surface-subtle, rgba(255, 255, 255, 0.03));
+  border: 1px solid var(--nui-border-subtle, rgba(255, 255, 255, 0.12));
+  border-radius: var(--nui-radius-md, 6px);
+}
+
+.nui-root .nui-media-caption {
+  font-size: var(--nui-font-size-xs, 0.75rem);
+  color: var(--nui-text-muted, rgba(255, 255, 255, 0.7));
+}
+
+.nui-root .nui-media-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--nui-space-2, 8px);
+}
+
+/* --- src/components/command-palette.css --- */
+/* NarrativeUI v0.3 — Command Palette */
+.nui-root .nui-palette {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nui-space-2, 8px);
+  padding: var(--nui-space-3, 12px);
+  background: var(--nui-surface-elevated, var(--nui-surface, #161b22));
+  border: 1px solid var(--nui-border-accent, var(--nui-accent, #c88a42));
+  border-radius: var(--nui-radius-md, 6px);
+  max-width: 560px;
+  width: 100%;
+}
+
+.nui-root .nui-palette-input {
+  width: 100%;
+  padding: var(--nui-space-2, 8px) var(--nui-space-3, 12px);
+  background: var(--nui-surface-subtle, rgba(255, 255, 255, 0.05));
+  color: var(--nui-text, inherit);
+  border: 1px solid var(--nui-border-subtle, rgba(255, 255, 255, 0.18));
+  border-radius: var(--nui-radius-sm, 4px);
+}
+
+.nui-root .nui-palette-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.nui-root .nui-palette-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nui-space-2, 8px);
+  padding: var(--nui-space-2, 8px);
+  border-radius: var(--nui-radius-sm, 4px);
+  cursor: pointer;
+}
+
+.nui-root .nui-palette-item.is-selected,
+.nui-root .nui-palette-item:hover {
+  background: var(--nui-accent-soft, rgba(200, 138, 66, 0.16));
+}
+
+/* === nui-layouts === */
+/* --- src/layouts/shell.css --- */
+/* NarrativeUI v0.1 — Component #12: Shell Layout (container-query responsive) */
+
+.nui-root .nui-shell {
+  container-type: inline-size;
+  container-name: nui-shell;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 360px;
+  border: 1px solid var(--nui-border-subtle);
+  border-radius: var(--nui-radius-lg);
+  background: var(--nui-bg-canvas);
+  overflow: hidden;
+}
+
+.nui-root .nui-shell-body {
+  display: grid;
+  grid-template-columns: var(--nui-sidebar-w) minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.nui-root .nui-shell-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--nui-space-4);
+  gap: var(--nui-space-4);
+}
+
+.nui-root .nui-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nui-space-3);
+  min-width: 0;
+}
+
+.nui-root .nui-section-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--nui-space-2);
+}
+
+.nui-root .nui-section-title {
+  font-size: var(--nui-text-md);
+  font-weight: var(--nui-weight-semibold);
+  color: var(--nui-fg-primary);
+}
+
+.nui-root .nui-section-meta {
+  font-size: var(--nui-text-xs);
+  color: var(--nui-fg-muted);
+}
+
+.nui-root .nui-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--nui-space-4);
+}
+
+@container nui-shell (max-width: 720px) {
+  .nui-root .nui-shell-body {
+    grid-template-columns: var(--nui-sidebar-w-compact) minmax(0, 1fr);
+  }
+  .nui-root .nui-grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container nui-shell (max-width: 540px) {
+  .nui-root .nui-shell-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nui-root .nui-sidebar {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: var(--nui-space-1);
+    padding: var(--nui-space-2);
+    border-right: 0;
+    border-bottom: 1px solid var(--nui-border-subtle);
+    overflow-x: auto;
+  }
+  .nui-root .nui-nav-group {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--nui-space-1);
+  }
+  .nui-root .nui-nav-label {
+    display: none;
+  }
+  .nui-root .nui-nav-item {
+    width: auto;
+    white-space: nowrap;
+  }
+  .nui-root .nui-shell-main {
+    padding: var(--nui-space-3);
+  }
+}
+
+/* === nui-themes === */
+/* --- src/themes/dark.css --- */
+/* NarrativeUI v0.1 — Theme: Narrative Dark (explicit selector) */
+
+.nui-root[data-nui-version="0.3"][data-nui-theme="dark"] {
+  color-scheme: dark;
+  --nui-bg-canvas: #121417;
+  --nui-bg-surface: #181b20;
+  --nui-bg-elevated: #20242b;
+  --nui-bg-hover: #252a33;
+  --nui-bg-active: #2b313c;
+  --nui-bg-input: #14171c;
+  --nui-fg-primary: #f0eee9;
+  --nui-fg-secondary: #b9b8b2;
+  --nui-fg-muted: #8a8b87;
+  --nui-border-subtle: rgba(240, 238, 233, 0.08);
+  --nui-border-default: rgba(240, 238, 233, 0.13);
+  --nui-border-strong: rgba(240, 238, 233, 0.22);
+  --nui-accent: #c88a42;
+  --nui-accent-hover: #d69a53;
+  --nui-accent-ink: #16130f;
+  --nui-accent-soft: rgba(200, 138, 66, 0.14);
+  --nui-accent-border: rgba(200, 138, 66, 0.42);
+  --nui-accent-text: #dfab68;
+  --nui-focus-ring: 0 0 0 2px #121417, 0 0 0 4px #dfab68;
+}
+
+/* --- src/themes/light.css --- */
+/* NarrativeUI v0.1 — Theme: Narrative Light + Foundry v14 .theme-light inheritance */
+
+.nui-root[data-nui-version="0.3"][data-nui-theme="light"],
+.theme-light .nui-root[data-nui-version="0.3"]:not([data-nui-theme]) {
+  color-scheme: light;
+
+  /* Archival warm paper neutral ramp */
+  --nui-bg-canvas: #f5f3ee;
+  --nui-bg-surface: #ffffff;
+  --nui-bg-elevated: #ebe7df;
+  --nui-bg-hover: #e4dfd5;
+  --nui-bg-active: #dcd6ca;
+  --nui-bg-input: #ffffff;
+
+  /* Text hierarchy */
+  --nui-fg-primary: #1a1917;
+  --nui-fg-secondary: #4c4a44;
+  --nui-fg-muted: #6e6b63;
+
+  /* Quiet hairline borders */
+  --nui-border-subtle: rgba(26, 25, 23, 0.08);
+  --nui-border-default: rgba(26, 25, 23, 0.14);
+  --nui-border-strong: rgba(26, 25, 23, 0.24);
+
+  /* Darkened brass accent (WCAG AA >= 4.5:1 with white ink) */
+  --nui-accent: #8f5616;
+  --nui-accent-hover: #754611;
+  --nui-accent-ink: #ffffff;
+  --nui-accent-soft: rgba(143, 86, 22, 0.11);
+  --nui-accent-border: rgba(143, 86, 22, 0.36);
+  --nui-accent-text: #7a4810;
+
+  /* Semantic states tuned for light surfaces */
+  --nui-success: #2a6e4b;
+  --nui-success-soft: rgba(42, 110, 75, 0.11);
+  --nui-success-text: #225a3d;
+
+  --nui-warning: #8f5f14;
+  --nui-warning-soft: rgba(143, 95, 20, 0.11);
+  --nui-warning-text: #784f10;
+
+  --nui-danger: #a62c2c;
+  --nui-danger-hover: #8c2323;
+  --nui-danger-ink: #ffffff;
+  --nui-danger-soft: rgba(166, 44, 44, 0.1);
+  --nui-danger-border: rgba(166, 44, 44, 0.38);
+  --nui-danger-text: #8c2323;
+
+  /* Focus ring & elevation */
+  --nui-focus-ring: 0 0 0 2px #f5f3ee, 0 0 0 4px #8f5616;
+  --nui-shadow-panel: 0 10px 28px rgba(26, 25, 23, 0.14);
+  --nui-backdrop: rgba(26, 25, 23, 0.38);
+}
+
+/* --- src/themes/mi13.css --- */
+/* NarrativeUI v0.1 — Theme: MI13 (aligned with Echoes Tactical Intelligence palette) */
+
+.nui-root[data-nui-version="0.3"][data-nui-theme="mi13"] {
+  color-scheme: dark;
+
+  --nui-bg-canvas: #090b0e;
+  --nui-bg-surface: #101318;
+  --nui-bg-elevated: #161a21;
+  --nui-bg-hover: #1f2530;
+  --nui-bg-active: #272f3d;
+  --nui-bg-input: #0d1015;
+
+  --nui-fg-primary: #e8edf3;
+  --nui-fg-secondary: #9aa5b4;
+  --nui-fg-muted: #788496;
+
+  --nui-border-subtle: rgba(226, 232, 240, 0.09);
+  --nui-border-default: rgba(226, 232, 240, 0.15);
+  --nui-border-strong: rgba(226, 232, 240, 0.24);
+
+  /* MI13 crimson accent (WCAG AA >= 4.5:1 with white ink) */
+  --nui-accent: #c82333;
+  --nui-accent-hover: #a71d2a;
+  --nui-accent-ink: #ffffff;
+  --nui-accent-soft: rgba(200, 35, 51, 0.16);
+  --nui-accent-border: rgba(227, 57, 74, 0.45);
+  --nui-accent-text: #f26c79;
+
+  --nui-success: #3fb68b;
+  --nui-success-soft: rgba(63, 182, 139, 0.14);
+  --nui-success-text: #6cd0ac;
+
+  --nui-warning: #d99b43;
+  --nui-warning-soft: rgba(217, 155, 67, 0.14);
+  --nui-warning-text: #e6b873;
+
+  --nui-danger: #c82333;
+  --nui-danger-hover: #a71d2a;
+  --nui-danger-ink: #ffffff;
+  --nui-danger-soft: rgba(200, 35, 51, 0.16);
+  --nui-danger-border: rgba(227, 57, 74, 0.48);
+  --nui-danger-text: #f26c79;
+
+  /* Sharper tactical radii */
+  --nui-radius-xs: 2px;
+  --nui-radius-sm: 2px;
+  --nui-radius-md: 4px;
+  --nui-radius-lg: 6px;
+
+  --nui-focus-ring: 0 0 0 2px #090b0e, 0 0 0 4px #e3394a;
+  --nui-shadow-panel: 0 14px 36px rgba(0, 0, 0, 0.62);
+}
