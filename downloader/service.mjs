@@ -4,6 +4,9 @@ import { join } from 'node:path';
 import { download, limits } from './media.mjs';
 import { videoId } from './network.mjs';
 
+const WORLD_RE = /^[a-z0-9-]+$/;
+const USER_RE = /^[a-zA-Z0-9]{16}$/;
+
 export function hasSpace(count, used, free) {
   return count * limits.bytes + used <= limits.quota && free >= 2 * count * limits.bytes + 2 ** 30;
 }
@@ -15,16 +18,27 @@ export function observe({world,user}) {
   return gm?.active === true && gm.role === CONST.USER_ROLES.GAMEMASTER;
 }
 
-export function service({world,user,token,origin,authorized,temp,output,processMedia=download}) {
+export function service({world=null,user=null,token,origin,origins,authorized,temp,output,processMedia=download}) {
+  const allowedOrigins = new Set(origins ? [...origins] : origin ? [origin] : []);
   let active = 0;
   const shutdown = new AbortController();
   let attempts = [];
   const server = createServer(async (req,res) => {
     const send = (status,data={}) => res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(data));
-    if (req.headers.host !== '127.0.0.1:' + server.address().port || req.headers.origin !== origin) return send(403);
-    res.setHeader('Access-Control-Allow-Origin',origin);
-    res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');
-    res.setHeader('Access-Control-Allow-Methods','POST');
+    const port = server.address().port;
+    const hostOk = req.headers.host === '127.0.0.1:' + port || req.headers.host === 'localhost:' + port;
+    const reqOrigin = req.headers.origin;
+    if (!hostOk || !allowedOrigins.has(reqOrigin)) return send(403);
+    res.setHeader('Access-Control-Allow-Origin', reqOrigin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Private-Network', 'true');
+    if (req.url === '/health') {
+      if (req.method === 'OPTIONS') return send(204);
+      if (req.method === 'GET') return send(200, { ok: true });
+      return send(405);
+    }
     if (req.url !== '/import') return send(404);
     if (req.method === 'OPTIONS') return send(204);
     if (req.method !== 'POST' || req.headers.authorization !== 'Bearer ' + token) return send(401);
@@ -37,7 +51,9 @@ export function service({world,user,token,origin,authorized,temp,output,processM
       }
       body = JSON.parse(body);
     } catch { return send(400); }
-    if (body?.world !== world || body?.user !== user) return send(403);
+    const worldOk = world ? body?.world === world : (typeof body?.world === 'string' && WORLD_RE.test(body.world));
+    const userOk = user ? body?.user === user : (typeof body?.user === 'string' && USER_RE.test(body.user));
+    if (!worldOk || !userOk) return send(403);
     const id = videoId(body.url);
     if (!id || Object.keys(body).length !== 3) return send(400);
     attempts = attempts.filter(t => Date.now() - t < 60000);
@@ -62,7 +78,11 @@ export function service({world,user,token,origin,authorized,temp,output,processM
       const result = await processMedia({id,output,temp,authorized,signal});
       send(200,result);
     } catch (error) {
-      send(signal.aborted ? 504 : error.message === 'forbidden' ? 403 : 502);
+      console.error('Soundstage Downloader | import failed:', error.message, error.detail ?? '');
+      const status = signal.aborted ? 504 : error.message === 'forbidden' ? 403 : 502;
+      const payload = { error: error.message };
+      if (error.detail) payload.detail = error.detail;
+      send(status, payload);
     } finally { active--; }
   });
   server.shutdown = () => {

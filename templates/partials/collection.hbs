@@ -74,6 +74,7 @@
           <button type="button" class="ss-btn" data-foundry-audio><i class="fa-solid fa-folder-open" aria-hidden="true"></i> Foundry</button>
           <input type="url" class="ss-search ss-search-compact" data-ss-import-url maxlength="500" placeholder="{{localize "SOUNDSTAGE.ImportUrlPlaceholder"}}" aria-label="{{localize "SOUNDSTAGE.ImportUrl"}}">
           <button type="button" class="ss-btn ss-btn-small" data-action="importUrl"><i class="fa-solid fa-link" aria-hidden="true"></i> {{localize "SOUNDSTAGE.ImportUrl"}}</button>
+          {{#if youtubeEnabled}}<button type="button" class="ss-btn ss-btn-small" data-youtube><i class="fa-brands fa-youtube" aria-hidden="true"></i> {{localize "SOUNDSTAGE.YTImport"}}</button>{{/if}}
         </div>
         {{/if}}
         <p class="ss-drop-hint"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i> {{localize "SOUNDSTAGE.DropHint"}}</p>

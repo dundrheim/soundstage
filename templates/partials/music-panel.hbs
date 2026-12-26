@@ -38,7 +38,7 @@
       <input type="text" class="ss-search ss-search-compact" data-ss-music-new maxlength="80" placeholder="{{localize "SOUNDSTAGE.PlaylistName"}}">
     </label>
     <button type="button" class="ss-btn ss-btn-small" data-action="musicPlaylistCreate"><i class="fa-solid fa-plus" aria-hidden="true"></i> {{localize "SOUNDSTAGE.AddPlaylist"}}</button>
-    {{#if youtubeEnabled}}<button type="button" class="ss-btn" data-youtube>Import from YouTube</button>{{/if}}
+    {{#if youtubeEnabled}}<button type="button" class="ss-btn" data-youtube>{{localize "SOUNDSTAGE.YTImport"}}</button>{{/if}}
   </div>
   <button type="button" class="ss-icon-btn" popovertarget="ss-list-options" title="{{localize "SOUNDSTAGE.ManagePlaylists"}}"><i class="fa-solid fa-ellipsis"></i></button>
   <div class="ss-panel ss-music-popup" popover id="ss-list-options" data-channel-editor="music">

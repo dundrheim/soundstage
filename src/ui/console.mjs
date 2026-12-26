@@ -8,6 +8,36 @@
  * - Inputs (range/select) are bound manually in _onRender because they emit input/change, not click.
  */
 
+const YOUTUBE_KEY_STORAGE = 'soundstage.youtubeKey';
+const YOUTUBE_VIDEO_ID_RE = /^[\w-]{11}$/;
+const YOUTUBE_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'music.youtube.com',
+  'youtube-nocookie.com',
+  'www.youtube-nocookie.com'
+]);
+
+export function extractYoutubeVideoId(input) {
+  if (typeof input !== 'string' || input.length > 1024 || /[\s\\\u0000-\u001f]/.test(input)) return null;
+  let parsed;
+  try {
+    parsed = new URL(input);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) return null;
+  const host = parsed.hostname.toLowerCase();
+  if (host === 'youtu.be') return /^\/([\w-]{11})\/?$/.exec(parsed.pathname)?.[1] ?? null;
+  if (!YOUTUBE_HOSTS.has(host)) return null;
+  if (parsed.pathname === '/watch') {
+    const v = parsed.searchParams.get('v');
+    return YOUTUBE_VIDEO_ID_RE.test(v ?? '') ? v : null;
+  }
+  return /^\/(?:shorts|live|embed)\/([\w-]{11})\/?$/.exec(parsed.pathname)?.[1] ?? null;
+}
+
 export function validDownload(item) {
   return typeof item?.path === 'string' &&
     /^soundstage-downloads\/[\w-]{11}-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.mp3$/.test(item.path) &&
@@ -1067,12 +1097,17 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     for (const add of root.querySelectorAll('[data-youtube]')) add.addEventListener('click', () => {
       add.closest('[popover]')?.hidePopover();
       if (one('.ss-quick')) one('.ss-quick').open = false;
-      return this._youtubeImport();
+      const inLibrary = Boolean(add.closest('[data-library-panel]'));
+      return inLibrary
+        ? this._youtubeImport({ channel: this._importChannel || this._activeTab, folderId: this._folderFilter })
+        : this._youtubeImport();
     });
     for (const add of root.querySelectorAll('[data-quick-url]')) add.addEventListener('click', () => {
       if (one('.ss-quick')) one('.ss-quick').open = false;
       const url = win.prompt(t('ImportUrl'))?.trim();
-      if (url) this._channelImport([],this._activeTab,this._activeTab === 'music' ? this._activeMusicPlaylistId() : null,null,url);
+      if (!url) return;
+      if (extractYoutubeVideoId(url)) return this._youtubeImport({ initialUrl: url });
+      return this._channelImport([], this._activeTab, this._activeTab === 'music' ? this._activeMusicPlaylistId() : null, null, url);
     });
     for (const input of root.querySelectorAll('[data-quick-file]')) {
       input.addEventListener('change', () => {
@@ -1704,53 +1739,96 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     return files;
   }
 
-  async _youtubeImport() {
-    if (!this._canEdit() || game.user.role !== CONST.USER_ROLES.GAMEMASTER ||
-        !game.settings.get(MODULE_ID, 'youtubeEnabled')) return;
-    if (!['localhost','127.0.0.1'].includes(location.hostname)) return this._notify('warn','SOUNDSTAGE.YTOffline');
-    const channel = this._activeTab;
-    const playlist = channel === 'music' ? this._activeMusicPlaylistId() : null;
+  _getSavedYoutubeKey() {
+    try {
+      return globalThis.sessionStorage?.getItem(YOUTUBE_KEY_STORAGE) ?? '';
+    } catch {
+      return '';
+    }
+  }
+
+  _setSavedYoutubeKey(key) {
+    try {
+      if (!globalThis.sessionStorage) return;
+      if (key) globalThis.sessionStorage.setItem(YOUTUBE_KEY_STORAGE, key);
+      else globalThis.sessionStorage.removeItem(YOUTUBE_KEY_STORAGE);
+    } catch {}
+  }
+
+  async _youtubeImport(options = {}) {
+    if (!this._canEdit() || game.user?.role !== CONST.USER_ROLES.GAMEMASTER) return null;
+    if (!game.settings.get(MODULE_ID, 'youtubeEnabled')) {
+      this._notify('warn', 'SOUNDSTAGE.YTDisabled');
+      return { status: 'failed', error: this._localize('SOUNDSTAGE.YTDisabled') };
+    }
+    const loc = globalThis.location;
+    if (loc && !['localhost', '127.0.0.1'].includes(loc.hostname) && loc.protocol !== 'https:') {
+      this._notify('warn', 'SOUNDSTAGE.YTOffline');
+      return { status: 'failed', error: this._localize('SOUNDSTAGE.YTOffline') };
+    }
+    const initialUrl = typeof options.initialUrl === 'string' ? options.initialUrl : '';
+    const channel = options.channel || this._activeTab;
+    const playlist = options.playlistId !== undefined
+      ? options.playlistId
+      : (channel === 'music' ? this._activeMusicPlaylistId() : null);
+    const folderId = options.folderId ?? null;
     const board = this._currentBoardId();
     const mix = this._currentSession()?.layerState?.activeMixId;
     const catalog = this.soundstage.worldStore.getCatalog();
     const target = channel === 'music' ? catalog.playlists[playlist] :
       channel === 'sfx' ? catalog.soundboards[board] : catalog.ambientMixes[mix];
     const text = key => this._localize('SOUNDSTAGE.' + key);
+    const esc = value => foundry.utils.escapeHTML(String(value ?? ''));
     const input = await foundry.applications.api.DialogV2.prompt({
-      window: {title:'Import from YouTube'},
-      content: '<p>' + foundry.utils.escapeHTML(channel + ' · ' + (target?.name || text('YTDefault'))) +
-        '</p><label>URL<input name="video" type="url" required maxlength="512" autofocus></label>' +
-        '<label>' + text('YTKey') + '<input type="password" name="key" required autocomplete="off" maxlength="64"></label>' +
-        '<label><input type="checkbox" name="rights" required> ' + text('YTRights') + '</label>',
-      ok: {label:'Download & Import', callback: (_,button) => {
+      window: { title: text('YTImport') },
+      content: '<p>' + esc(channel + ' · ' + (target?.name || text('YTDefault'))) +
+        '</p><label>URL<input name="video" type="url" required maxlength="1024" value="' + esc(initialUrl) + '" autofocus></label>' +
+        '<label>' + esc(text('YTKey')) + '<input type="password" name="key" required autocomplete="off" maxlength="64" value="' + esc(this._getSavedYoutubeKey()) + '"></label>' +
+        '<label><input type="checkbox" name="rights" required> ' + esc(text('YTRights')) + '</label>',
+      ok: { label: text('YTDownloadImport'), callback: (_, button) => {
         const fields = button.form.elements;
-        if (fields.rights.checked) return {url:fields.video.value.trim(), key:fields.key.value.trim()};
-      }}, rejectClose:false
+        if (fields.rights.checked) return { url: fields.video.value.trim(), key: fields.key.value.trim() };
+      }}, rejectClose: false
     });
-    if (!input) return;
-    this._notify('info','SOUNDSTAGE.YTStarted');
+    if (!input) return null;
+    this._notify('info', 'SOUNDSTAGE.YTStarted');
     let media;
     try {
       const res = await fetch('http://127.0.0.1:31244/import', {
-        method:'POST', credentials:'omit', redirect:'error', referrerPolicy:'no-referrer',
-        headers:{'Content-Type':'application/json',Authorization:'Bearer ' + input.key},
-        body:JSON.stringify({url:input.url, world:game.world.id, user:game.user.id}),
-        signal:AbortSignal.timeout(2410000)
+        method: 'POST', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + input.key },
+        body: JSON.stringify({ url: input.url, world: game.world.id, user: game.user.id }),
+        signal: AbortSignal.timeout(2410000)
       });
       if (!res.ok) {
-        const key = ({400:'YTInvalid',401:'YTDenied',403:'YTDenied',429:'BusyImport',507:'YTSpace'})[res.status];
-        return this._notify('error','SOUNDSTAGE.' + (key || 'YTFailed'));
+        if (res.status === 401) this._setSavedYoutubeKey('');
+        let detail = '';
+        try {
+          const payload = await res.json();
+          if (typeof payload?.detail === 'string') detail = payload.detail.slice(0, 240);
+        } catch {}
+        const key = ({ 400: 'YTInvalid', 401: 'YTDenied', 403: 'YTDenied', 429: 'BusyImport', 507: 'YTSpace' })[res.status];
+        this._notify('error', 'SOUNDSTAGE.' + (key || 'YTFailed'), detail || undefined);
+        return { itemId: input.url, status: 'failed', error: detail || text(key || 'YTFailed') };
       }
       media = await res.json();
-    } catch { return this._notify('error','SOUNDSTAGE.YTOffline'); }
-    if (!validDownload(media)) return this._notify('error','SOUNDSTAGE.YTFailed');
+      this._setSavedYoutubeKey(input.key);
+    } catch {
+      this._notify('error', 'SOUNDSTAGE.YTOffline');
+      return { itemId: input.url, status: 'failed', error: text('YTOffline') };
+    }
+    if (!validDownload(media)) {
+      this._notify('error', 'SOUNDSTAGE.YTFailed');
+      return { itemId: input.url, status: 'failed', error: text('YTFailed') };
+    }
     const changed = channel === 'sfx' ? board !== this._currentBoardId() :
       channel === 'ambience' && mix !== this._currentSession()?.layerState?.activeMixId;
     if (!changed && game.user.role === CONST.USER_ROLES.GAMEMASTER) {
-      const results = await this._channelImport([],channel,playlist,null,null,null,media.path,null,media);
-      if (results?.some?.(item => item.status === 'registered')) return;
+      const results = await this._channelImport([], channel, playlist, null, null, folderId, media.path, null, media);
+      if (results?.some?.(item => item.status === 'registered')) return results[0];
     }
-    this._notify('warn','SOUNDSTAGE.YTRecover',media.path);
+    this._notify('warn', 'SOUNDSTAGE.YTRecover', media.path);
+    return { itemId: input.url, status: 'failed', error: text('YTRecover') };
   }
 
   async _channelImport(files, channel, playlistId, assetId = null, url = null, folderId = null, path = null, targetGroup = null, media = null) {
@@ -1976,15 +2054,20 @@ export class ConsoleUI extends HandlebarsApplicationMixin(ApplicationV2) {
     return this._onImportFiles(event, input);
   }
 
-  /** Import an authorized direct audio URL into the library (R-06; no bypass of source permissions). */
+  /** Import an authorized direct audio URL or YouTube link into the library (R-06; no bypass of source permissions). */
   async _onImportUrl() {
     if (!game.user?.isGM || !this.element) return null;
     const input = this.element.querySelector('[data-ss-import-url]');
     const url = String(input?.value ?? '').trim();
     if (!url) return null;
     const channel = this._importChannel || this._activeTab;
-    const rows = await this._channelImport([], channel,
-      channel === 'music' ? this._activeMusicPlaylistId() : null, null, url, this._folderFilter);
+    const playlistId = channel === 'music' ? this._activeMusicPlaylistId() : null;
+    if (extractYoutubeVideoId(url)) {
+      const result = await this._youtubeImport({ initialUrl: url, channel, playlistId, folderId: this._folderFilter });
+      if (result?.status === 'registered') input.value = '';
+      return result;
+    }
+    const rows = await this._channelImport([], channel, playlistId, null, url, this._folderFilter);
     if (rows?.[0]?.status === 'registered') input.value = '';
     return rows?.[0];
   }

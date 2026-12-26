@@ -2,10 +2,37 @@ import { createServer } from 'node:http';
 import { connect, BlockList, isIPv4 } from 'node:net';
 import { resolve4 } from 'node:dns/promises';
 
+const VIDEO_ID_RE = /^[\w-]{11}$/;
+const YOUTUBE_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'music.youtube.com',
+  'youtube-nocookie.com',
+  'www.youtube-nocookie.com'
+]);
+const PATH_ID_RE = /^\/(?:shorts|live|embed)\/([\w-]{11})\/?$/;
+const SHORT_ID_RE = /^\/([\w-]{11})\/?$/;
+
 export function videoId(input) {
-  if (typeof input !== 'string' || input.length > 512 || /[\\\s#]/.test(input)) return null;
-  const match = /^https:\/\/(?:(?:www\.|music\.|m\.)?youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([\w-]{11})(?:[?&](?:si|t|start|feature)=[\w-]+)*$/.exec(input);
-  return match?.[1] ?? null;
+  if (typeof input !== 'string' || input.length > 1024 || /[\s\\\u0000-\u001f]/.test(input)) return null;
+  let parsed;
+  try {
+    parsed = new URL(input);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) return null;
+  const host = parsed.hostname.toLowerCase();
+  if (host === 'youtu.be') {
+    return SHORT_ID_RE.exec(parsed.pathname)?.[1] ?? null;
+  }
+  if (!YOUTUBE_HOSTS.has(host)) return null;
+  if (parsed.pathname === '/watch') {
+    const v = parsed.searchParams.get('v');
+    return VIDEO_ID_RE.test(v ?? '') ? v : null;
+  }
+  return PATH_ID_RE.exec(parsed.pathname)?.[1] ?? null;
 }
 
 const blocked = new BlockList();
@@ -29,18 +56,35 @@ export async function withProxy(run) {
     socket.on('error', () => socket.destroy());
   });
   server.on('connect', async ({url}, client, head) => {
-    if (!allowedTarget(url)) return client.destroy();
+    if (!allowedTarget(url)) {
+      console.warn('Soundstage Downloader | blocked proxy target:', url);
+      return client.destroy();
+    }
     try {
       const addresses = await resolve4(url.split(':')[0]);
-      if (client.destroyed || !addresses.length || !addresses.every(publicAddress)) return client.destroy();
-      const peer = connect(443, addresses[0], () => {
-        client.write('HTTP/1.1 200 OK\r\n\r\n');
-        if (head.length) peer.write(head);
-        peer.pipe(client).pipe(peer);
-      });
-      peer.on('error', () => client.destroy());
-      peer.on('close', () => client.destroy());
-      client.on('close', () => peer.destroy());
+      if (client.destroyed || !addresses.length || !addresses.every(publicAddress)) {
+        console.warn('Soundstage Downloader | blocked proxy address for:', url);
+        return client.destroy();
+      }
+      const connectTo = index => {
+        if (client.destroyed) return;
+        const peer = connect(443, addresses[index], () => {
+          client.write('HTTP/1.1 200 OK\r\n\r\n');
+          if (head.length) peer.write(head);
+          peer.pipe(client).pipe(peer);
+        });
+        let connected = false;
+        peer.once('connect', () => { connected = true; });
+        peer.on('error', () => {
+          if (!connected && index + 1 < addresses.length && !client.destroyed) {
+            return connectTo(index + 1);
+          }
+          client.destroy();
+        });
+        peer.on('close', () => { if (connected) client.destroy(); });
+        client.on('close', () => peer.destroy());
+      };
+      connectTo(0);
     } catch { client.destroy(); }
   });
   await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok));
